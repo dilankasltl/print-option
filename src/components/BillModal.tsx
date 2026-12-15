@@ -119,7 +119,9 @@ export default function BillModal({ sale, onClose }: BillModalProps) {
               )}
               <div className="flex justify-between">
                 <span className="text-slate-600">Payment Method:</span>
-                <span className="font-bold text-slate-900">{sale.paymentMethod || 'Cash'}</span>
+                <span className="font-bold text-slate-900">
+                  {sale.paymentMethod === 'Credit' ? 'Loan' : sale.paymentMethod || 'Cash'}
+                </span>
               </div>
             </div>
 

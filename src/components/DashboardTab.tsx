@@ -144,7 +144,7 @@ export default function DashboardTab({
       return;
     }
     if (checkoutPaymentMethod === 'Credit' && !checkoutCustomerName.trim()) {
-      setCheckoutError('Please enter Customer Name for Credit sales (ණයට ගන්නා අයගේ නම)');
+      setCheckoutError('Please enter Customer Name for Loan sales');
       return;
     }
 
@@ -699,7 +699,7 @@ export default function DashboardTab({
                     { id: 'Cash', label: 'Cash', icon: Banknote },
                     { id: 'Card', label: 'Card', icon: CreditCard },
                     { id: 'Bank Transfer', label: 'Transfer', icon: Building },
-                    { id: 'Credit', label: 'Credit (ණය)', icon: Receipt },
+                    { id: 'Credit', label: 'Loan', icon: Receipt },
                   ].map((m) => {
                     const Icon = m.icon;
                     const isSelected = checkoutPaymentMethod === m.id;

@@ -265,7 +265,7 @@ export default function StockOutTab({
     }
 
     if (paymentMethod === 'Credit' && !customerName.trim()) {
-      setErrorMsg('Please enter Customer Name for Credit sales (ණයට ගන්නා අයගේ නම ඇතුළත් කරන්න)');
+      setErrorMsg('Please enter Customer Name for Loan sales');
       return;
     }
 
@@ -293,7 +293,7 @@ export default function StockOutTab({
 
       setSuccessMsg(
         paymentMethod === 'Credit'
-          ? `Credit Sale recorded in Credit Book! Invoice ${data.record.invoiceNo} created for ${customerName}.`
+          ? `Loan Sale recorded in Loan Book! Invoice ${data.record.invoiceNo} created for ${customerName}.`
           : `Success! Deducted ${data.record.totalQty} items from stock. Invoice ${data.record.invoiceNo} created!`
       );
 
@@ -664,7 +664,7 @@ export default function StockOutTab({
               <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25">
                 <p className="text-[11px] font-semibold text-amber-300 mb-1.5 flex items-center gap-1.5">
                   <UserCheck className="w-3.5 h-3.5" />
-                  <span>Quick-Pick Existing Credit Customer:</span>
+                  <span>Quick-Pick Existing Loan Customer:</span>
                 </p>
                 <div className="flex flex-wrap gap-1.5 max-h-20 overflow-y-auto">
                   {creditCustomers.slice(0, 12).map((c, i) => (
@@ -693,7 +693,7 @@ export default function StockOutTab({
                   type="text"
                   value={customerName}
                   onChange={(e) => setCustomerName(e.target.value)}
-                  placeholder={paymentMethod === 'Credit' ? 'Required for Credit' : 'Walk-in Customer'}
+                  placeholder={paymentMethod === 'Credit' ? 'Required for Loan' : 'Walk-in Customer'}
                   className={`w-full px-3 py-2 rounded-xl bg-slate-950 border text-white text-xs focus:ring-1 focus:ring-sky-500 focus:outline-none ${
                     paymentMethod === 'Credit' && !customerName.trim()
                       ? 'border-amber-500/60'
@@ -748,7 +748,7 @@ export default function StockOutTab({
                   { id: 'Cash', label: 'Cash', icon: Banknote },
                   { id: 'Card', label: 'Card / POS', icon: CreditCard },
                   { id: 'Bank Transfer', label: 'Bank Transfer', icon: Building },
-                  { id: 'Credit', label: 'Credit (Store)', icon: Receipt },
+                  { id: 'Credit', label: 'Loan', icon: Receipt },
                 ].map((m) => {
                   const Icon = m.icon;
                   const isSelected = paymentMethod === m.id;
@@ -843,7 +843,7 @@ export default function StockOutTab({
                     />
                   </div>
                   <div className="flex justify-between items-center pt-1 text-amber-400 font-bold">
-                    <span>Credit Balance (ණය):</span>
+                    <span>Loan Balance:</span>
                     <span>
                       Rs.{' '}
                       {Math.max(
@@ -954,8 +954,14 @@ export default function StockOutTab({
                       Rs. {Number(rec.netAmount).toFixed(2)}
                     </td>
                     <td className="py-3 px-4 text-slate-300">
-                      <span className="px-2 py-0.5 rounded text-[10px] bg-slate-800 border border-slate-700">
-                        {rec.paymentMethod}
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] border ${
+                          rec.paymentMethod === 'Credit'
+                            ? 'bg-amber-500/15 text-amber-300 border-amber-500/30 font-semibold'
+                            : 'bg-slate-800 border-slate-700'
+                        }`}
+                      >
+                        {rec.paymentMethod === 'Credit' ? 'Loan' : rec.paymentMethod}
                       </span>
                     </td>
                     <td className="py-3 px-4 text-center">

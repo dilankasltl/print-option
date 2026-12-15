@@ -2,14 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/mongodb';
 import Item from '@/models/Item';
 
-interface ChatMessage {
-  role: 'user' | 'assistant';
-  content: string;
-}
-
 export async function POST(req: NextRequest) {
   try {
-    const { message, history } = await req.json();
+    const { message } = await req.json();
 
     if (!message || typeof message !== 'string') {
       return NextResponse.json({ error: 'Message is required' }, { status: 400 });
@@ -19,14 +14,17 @@ export async function POST(req: NextRequest) {
     await connectToDatabase();
 
     // 1. Fetch live stock items to provide real-time intelligence
-    const allItems = await Item.find({}).lean();
+    const allItems = await Item.find({}).sort({ itemName: 1 }).lean();
 
     // 2. Check if user is asking about specific stock or item price
     const matchedItems = allItems.filter(
       (it) =>
         cleanMsg.includes(it.itno.toLowerCase()) ||
         cleanMsg.includes(it.itemName.toLowerCase()) ||
-        it.itemName.toLowerCase().split(' ').some((word: string) => word.length > 2 && cleanMsg.includes(word))
+        it.itemName
+          .toLowerCase()
+          .split(' ')
+          .some((word: string) => word.length > 2 && cleanMsg.includes(word))
     );
 
     let reply = '';
@@ -37,15 +35,15 @@ export async function POST(req: NextRequest) {
         .slice(0, 4)
         .map(
           (it) =>
-            `• **${it.itemName}** (${it.itno}): \n  - තොගයේ ඇත: **${it.availableQty} units** \n  - විකිණෙන මිල: **Rs. ${it.unitPrice.toFixed(2)}** ${
+            `• **${it.itemName}** (${it.itno}):\n  - Available Qty: **${it.availableQty} units**\n  - Discount Price: **Rs. ${it.unitPrice.toFixed(2)}** ${
               it.actualPrice && it.actualPrice > it.unitPrice
-                ? `(කපපු මිල: ~~Rs. ${it.actualPrice.toFixed(2)}~~)`
+                ? `(Actual Price: ~~Rs. ${it.actualPrice.toFixed(2)}~~)`
                 : ''
             }`
         )
         .join('\n\n');
 
-      reply = `ඔව්, ඔබ ඇසූ භාණ්ඩ පිළිබඳ සජීවී තොරතුරු මෙන්න:\n\n${itemsListText}\n\nතව මොනවද දැනගන්න ඕන?`;
+      reply = `Here is the live stock information for the items you asked about:\n\n${itemsListText}\n\nLet me know if you need anything else!`;
     }
     // Condition B: Asking about contact / phone / whatsapp
     else if (
@@ -54,12 +52,20 @@ export async function POST(req: NextRequest) {
       cleanMsg.includes('call') ||
       cleanMsg.includes('whatsapp') ||
       cleanMsg.includes('number') ||
-      cleanMsg.includes('hotline') ||
-      cleanMsg.includes('number eka')
+      cleanMsg.includes('hotline')
     ) {
-      reply = `📞 **PRINT OPTION සම්බන්ධතා තොරතුරු:**\n\n• **දුරකථන / Hotline:** +94 71 723 7290\n• **WhatsApp Chat:** [Click here to chat](https://wa.me/94717237290)\n• **සේවාවන්:** Printing, Photocopy, Sublimation, T-Shirts, Stationery Solutions\n\nඕනෑම වේලාවක අප අමතන්න! 😊`;
+      reply = `📞 **PRINT OPTION Contact Details:**\n\n• **Hotline / Phone:** +94 71 723 7290\n• **WhatsApp Chat:** [Click here to chat](https://wa.me/94717237290)\n• **Services:** Printing, Photocopy, Sublimation, T-Shirts, Stationery Solutions\n\nReach out to us anytime! 😊`;
     }
-    // Condition C: How to mark OUT / POS / Bill
+    // Condition C: Asking about Loans / Credit Book
+    else if (
+      cleanMsg.includes('loan') ||
+      cleanMsg.includes('credit') ||
+      cleanMsg.includes('naya') ||
+      cleanMsg.includes('settle')
+    ) {
+      reply = `📒 **How to Manage Customer Loans (Loan Book):**\n\n1. **Auto-Record from POS:** During Mark OUT / POS or Dashboard Direct Check Out, select **Loan** as Payment Method and enter the customer name.\n2. **Manual Loan Entry:** Open the **Loan Book** tab and click **+ Add Loan Entry** to add custom printing/job loans.\n3. **Settlements & Reminders:** View balances grouped **By Customer**, record partial or full payments via **Pay / Settle**, and send 1-click WhatsApp reminders!`;
+    }
+    // Condition D: How to mark OUT / POS / Bill
     else if (
       cleanMsg.includes('out') ||
       cleanMsg.includes('mark out') ||
@@ -68,18 +74,17 @@ export async function POST(req: NextRequest) {
       cleanMsg.includes('sell') ||
       cleanMsg.includes('checkout')
     ) {
-      reply = `🛍️ **Stock OUT / බිලක් දමන ආකාරය:**\n\n1. **Dashboard එකෙන් කෙලින්ම:** Stock ලිස්ට් එකේ ඇති ඕනෑම Item එකක් ඉදිරියෙන් ඇති **"OUT"** බටනය ක්ලික් කරන්න.\n2. **Mark OUT / POS ටැබ් එකෙන්:** තෝරාගත් බඩු Cart එකට දමා එක බිලක් ලෙස සකස් කරගත හැක.\n3. විකුණන ලද ප්‍රමාණය (Qty) සහ Payment method (Cash/Card) තෝරා **"Confirm OUT & Print Bill"** ක්ලික් කරන්න.\n4. ක්ෂණිකව බඩු තොගයෙන් අඩුවී Print කළ හැකි බිලක් (80mm POS Receipt) Generate වේ!`;
+      reply = `🛍️ **How to Process Stock OUT / Billing:**\n\n1. **Direct from Dashboard:** Click the **OUT** button next to any item in Live Stock.\n2. **Mark OUT / POS Tab:** Search items by name or code, add multiple items to the cart if needed, select Payment Method (Cash, Card, Transfer, or Loan), and click **Confirm OUT & Generate Bill**.\n3. Available stock deducts automatically and a 1-page printable receipt is generated.`;
     }
-    // Condition D: How does Cash Balance work
+    // Condition E: How does Cash Balance work
     else if (
       cleanMsg.includes('cash') ||
       cleanMsg.includes('balance') ||
-      cleanMsg.includes('drawer') ||
-      cleanMsg.includes('mudhal')
+      cleanMsg.includes('drawer')
     ) {
-      reply = `💰 **Daily Cash Balance කරන ආකාරය:**\n\n1. **Opening Cash:** උදෑසන Drawer එකේ තබන ආරම්භක මුදල ඇතුළත් කරන්න.\n2. **Cash Sales:** දවසේ විකිණුනු Cash මුදල ස්වයංක්‍රීයව මෙතනට එකතු වේ.\n3. **Expenses:** දවසේ ගිය වියදම් (තේ, කෑම, ප්‍රවාහන) එකතු කරන්න.\n4. **Expected Cash:** ලාච්චුවේ තිබිය යුතු නියමිත මුදල පෙන්වයි.\n5. **Actual Count:** දවස අවසානයේ අතැති මුදල් ගණන් කර ඇතුළත් කළ විට මුදල් වැඩිද (Surplus) හෝ අඩුවක් (Shortage) තිබේදැයි පැහැදිලිව පෙන්වයි!`;
+      reply = `💰 **How Daily Cash Balance Works:**\n\n1. **Opening Cash:** Enter your starting drawer cash for the day (auto-saves per date).\n2. **Cash Sales:** Cash POS sales sync automatically.\n3. **Petty Expenses:** Record daily expenses (tea, supplies, transport).\n4. **Verification:** Enter the actual counted cash at closing to check surplus or shortage. Switch to **Week Wise** or **Month Wise** tabs for reports!`;
     }
-    // Condition E: How to add or upload items / Excel
+    // Condition F: How to add or upload items / Excel
     else if (
       cleanMsg.includes('add') ||
       cleanMsg.includes('excel') ||
@@ -87,23 +92,21 @@ export async function POST(req: NextRequest) {
       cleanMsg.includes('edit') ||
       cleanMsg.includes('delete')
     ) {
-      reply = `📦 **Items ඇතුළත් කිරීම සහ Excel Upload:**\n\n• **Admin Login අවශ්‍යයි:** ඉහළ දකුණු කෙළවරේ ඇති **Admin Login** ක්ලික් කර ලොග් වන්න.\n• **Single Item:** "Add Single Item" ක්ලික් කර ITNO, නම, Qty, මිල ඇතුළත් කරන්න.\n• **Excel Upload:** "Upload Excel" ක්ලික් කර Sample Template එක Download කරගෙන භාණ්ඩ රැසක් එකවර Upload කළ හැක.\n• Admin ට ඕනෑම Item එකක් Edit හෝ Delete කළ හැක.`;
+      reply = `📦 **Adding Items & Excel Bulk Upload:**\n\n• **Admin Login Required:** Sign in via the **Admin Login** button in the top-right corner.\n• **Single Item:** Click **Add Single Item** (Available Qty is optional).\n• **Excel Upload:** Click **Upload Excel**, download the sample template, and bulk import or update items.`;
     }
-    // Condition F: Greetings
+    // Condition G: Greetings
     else if (
       cleanMsg.includes('hi') ||
       cleanMsg.includes('hello') ||
-      cleanMsg.includes('ado') ||
-      cleanMsg.includes('kohomada') ||
       cleanMsg.includes('help') ||
       cleanMsg.includes('start')
     ) {
-      reply = `👋 **ආයුබෝවන්! මම PRINT OPTION AI Assistant.**\n\nමගෙන් ඔබට:\n• භාණ්ඩවල Stock ප්‍රමාණයන් සහ මිල ගණන්\n• බිල්පත් සහ Stock OUT කරන ආකාරය\n• දෛනික Cash Balance කරන ආකාරය\n• Hotline & WhatsApp (+94 71 723 7290)\nපිළිබඳ ඕනෑම දෙයක් අසන්න පුළුවන්. ඔබට උදව් කරන්නේ කෙසේද?`;
+      reply = `👋 **Hello! I am the PRINT OPTION AI Assistant.**\n\nYou can ask me about:\n• Live stock quantities & prices\n• Stock OUT & billing steps\n• Loan Book & customer settlements\n• Daily Cash Balance reports\n• Hotline & WhatsApp (+94 71 723 7290)\n\nHow can I help you today?`;
     }
     // Default helpful fallback
     else {
       const topFew = allItems.slice(0, 3).map((it) => it.itemName).join(', ');
-      reply = `ස්තූතියි ඔබේ පණිවිඩයට! PRINT OPTION මෘදුකාංගය පිළිබඳ ඕනෑම දෙයක් මට පැහැදිලි කළ හැක.\n\n• අප සතුව දැනට **${allItems.length}** කට අධික භාණ්ඩ වර්ග ප්‍රමාණයක් ඇත (${topFew} ආදී).\n• හදිසි ඕනෑම විමසීමකට අපගේ Hotline **+94 71 723 7290** අමතන්න හෝ WhatsApp මඟින් සම්බන්ධ වන්න.\n\nඔබට අවශ්‍ය වෙනත් තොරතුරක් ඇත්නම් මෙහි Type කරන්න! 😊`;
+      reply = `Thanks for your message! I can help with anything in the PRINT OPTION system.\n\n• Currently tracking **${allItems.length}** items in stock (${topFew}${allItems.length > 3 ? ', ...' : ''}).\n• Need direct assistance? Call our Hotline **+94 71 723 7290** or connect via WhatsApp.\n\nType an item name, code, or question below! 😊`;
     }
 
     return NextResponse.json({

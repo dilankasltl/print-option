@@ -319,10 +319,10 @@ export default function CreditTab({ isAdmin = false }: CreditTabProps) {
         <div>
           <h2 className="text-xl sm:text-2xl font-black text-white flex items-center gap-2.5">
             <BookOpen className="w-6 h-6 text-amber-400" />
-            <span>Credit Book (ණය ගිණුම්)</span>
+            <span>Loan Book</span>
           </h2>
           <p className="text-xs sm:text-sm text-slate-400 mt-1">
-            Manage credit customers (ණයට ගන්න අය), track balances, record settlements, and send reminders.
+            Manage customer loans, track balances, record settlements, and send reminders.
           </p>
         </div>
 
@@ -335,13 +335,13 @@ export default function CreditTab({ isAdmin = false }: CreditTabProps) {
             className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white font-bold text-xs sm:text-sm shadow-lg shadow-amber-600/30 transition-all hover:scale-105"
           >
             <Plus className="w-4 h-4" />
-            <span>Add Credit Entry</span>
+            <span>Add Loan Entry</span>
           </button>
 
           <button
             onClick={fetchCredits}
             className="p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition"
-            title="Refresh Credit Book"
+            title="Refresh Loan Book"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
@@ -353,7 +353,7 @@ export default function CreditTab({ isAdmin = false }: CreditTabProps) {
         <div className="bg-gradient-to-br from-slate-900 to-slate-950 border border-rose-500/30 p-5 rounded-3xl shadow-xl">
           <div className="flex items-center justify-between text-slate-400 mb-2">
             <span className="text-xs font-bold uppercase tracking-wider text-rose-400">
-              Outstanding Balance
+              Outstanding Loan
             </span>
             <AlertCircle className="w-4 h-4 text-rose-400" />
           </div>
@@ -361,7 +361,7 @@ export default function CreditTab({ isAdmin = false }: CreditTabProps) {
             Rs. {Number(summary.totalOutstandingBalance || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
           </p>
           <p className="text-[11px] text-slate-400 mt-2">
-            Total credit yet to be collected (අයවිය යුතු ණය)
+            Total loan balance yet to be collected
           </p>
         </div>
 
@@ -376,14 +376,14 @@ export default function CreditTab({ isAdmin = false }: CreditTabProps) {
             Rs. {Number(summary.totalPaidAmount || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
           </p>
           <p className="text-[11px] text-slate-400 mt-2">
-            Payments received from credit customers
+            Payments received from loan customers
           </p>
         </div>
 
         <div className="bg-gradient-to-br from-slate-900 to-slate-950 border border-slate-800 p-5 rounded-3xl shadow-xl">
           <div className="flex items-center justify-between text-slate-400 mb-2">
             <span className="text-xs font-bold uppercase tracking-wider text-sky-400">
-              Total Credit Issued
+              Total Loan Issued
             </span>
             <DollarSign className="w-4 h-4 text-sky-400" />
           </div>
@@ -391,7 +391,7 @@ export default function CreditTab({ isAdmin = false }: CreditTabProps) {
             Rs. {Number(summary.totalCreditAmount || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
           </p>
           <p className="text-[11px] text-slate-400 mt-2">
-            Across {summary.totalRecords || 0} credit bills / entries
+            Across {summary.totalRecords || 0} loan bills / entries
           </p>
         </div>
 
@@ -476,21 +476,21 @@ export default function CreditTab({ isAdmin = false }: CreditTabProps) {
           {loading && records.length === 0 ? (
             <div className="bg-slate-900/70 border border-slate-800 rounded-3xl p-12 text-center text-slate-400">
               <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-amber-400" />
-              <span className="text-xs">Loading credit accounts...</span>
+              <span className="text-xs">Loading loan accounts...</span>
             </div>
           ) : groupedCustomers.length === 0 ? (
             <div className="bg-slate-900/70 border border-slate-800 rounded-3xl p-12 text-center text-slate-400">
               <BookOpen className="w-8 h-8 mx-auto mb-2 text-slate-600" />
-              <p className="font-semibold text-slate-300 text-sm">No credit records found</p>
+              <p className="font-semibold text-slate-300 text-sm">No loan records found</p>
               <p className="text-xs text-slate-500 mt-1">
-                Click &ldquo;Add Credit Entry&rdquo; or select &ldquo;Credit&rdquo; payment during Mark Stock OUT.
+                Click &ldquo;Add Loan Entry&rdquo; or select &ldquo;Loan&rdquo; payment during Mark Stock OUT.
               </p>
             </div>
           ) : (
             groupedCustomers.map((cust: any, idx: number) => {
               const waNum = formatWhatsAppNumber(cust.customerPhone);
               const waMsg = encodeURIComponent(
-                `Hello ${cust.customerName}, friendly reminder from PRINT OPTION regarding your pending credit balance of Rs. ${Number(
+                `Hello ${cust.customerName}, friendly reminder from PRINT OPTION regarding your pending loan balance of Rs. ${Number(
                   cust.balanceAmount
                 ).toFixed(2)}. Hotline: +94 71 723 7290. Thank you!`
               );
@@ -682,11 +682,9 @@ export default function CreditTab({ isAdmin = false }: CreditTabProps) {
               </thead>
               <tbody className="divide-y divide-slate-800/80">
                 {filteredRecords.length === 0 ? (
-                  <tr>
-                    <td colSpan={8} className="text-center py-10 text-slate-400 text-xs">
-                      No matching credit bills found.
-                    </td>
-                  </tr>
+                  <td colSpan={8} className="text-center py-10 text-slate-400 text-xs">
+                    No matching loan bills found.
+                  </td>
                 ) : (
                   filteredRecords.map((rec) => (
                     <tr key={rec._id} className="hover:bg-slate-800/40 transition">
@@ -762,7 +760,7 @@ export default function CreditTab({ isAdmin = false }: CreditTabProps) {
             <div className="flex items-center justify-between pb-4 border-b border-slate-800">
               <h3 className="text-lg font-bold text-white flex items-center gap-2">
                 <BookOpen className="w-5 h-5 text-amber-400" />
-                <span>Add Credit Entry (ණයට එකතු කරන්න)</span>
+                <span>Add Loan Entry</span>
               </h3>
               <button
                 onClick={() => setIsAddModalOpen(false)}
@@ -783,7 +781,7 @@ export default function CreditTab({ isAdmin = false }: CreditTabProps) {
                 <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800">
                   <p className="text-[11px] font-semibold text-slate-400 mb-1.5 flex items-center gap-1">
                     <UserCheck className="w-3.5 h-3.5 text-amber-400" />
-                    <span>Existing Credit Customers:</span>
+                    <span>Existing Loan Customers:</span>
                   </p>
                   <div className="flex flex-wrap gap-1.5 max-h-20 overflow-y-auto">
                     {customersList.slice(0, 12).map((c, idx) => (
@@ -852,7 +850,7 @@ export default function CreditTab({ isAdmin = false }: CreditTabProps) {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold uppercase tracking-wider text-slate-300 mb-1">
-                    Total Credit Amount (LKR) *
+                    Total Loan Amount (LKR) *
                   </label>
                   <input
                     type="number"
@@ -935,7 +933,7 @@ export default function CreditTab({ isAdmin = false }: CreditTabProps) {
                   className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white font-bold shadow-lg shadow-amber-600/30 flex items-center gap-2 disabled:opacity-50"
                 >
                   {addSubmitting && <RefreshCw className="w-4 h-4 animate-spin" />}
-                  <span>Save Credit Entry</span>
+                  <span>Save Loan Entry</span>
                 </button>
               </div>
             </form>

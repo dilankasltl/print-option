@@ -227,7 +227,7 @@ export async function POST(req: NextRequest) {
         });
       }
     } else if (isCreditSale) {
-      // Auto-record Credit Entry in Credit Book for "ණයට ගන්න අය"
+      // Auto-record Loan Entry in Loan Book
       const balanceAmount = Math.max(0, netAmount - finalPaid);
       const status =
         balanceAmount <= 0 ? 'Settled' : finalPaid > 0 ? 'Partial' : 'Pending';

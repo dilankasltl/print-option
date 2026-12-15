@@ -28,7 +28,7 @@ export default function FloatingQuickContact() {
       id: 'welcome',
       role: 'assistant',
       content:
-        '👋 **ආයුබෝවන්! මම PRINT OPTION AI Assistant.**\n\nඔබට අවශ්‍ය ඕනෑම දෙයක් මෙතැනින් අසන්න:\n• භාණ්ඩ වල Live Stock සහ මිල ගණන්\n• බිලක් දමන ආකාරය (Stock OUT)\n• දෛනික Cash Balancing පියවර\n• Hotline: **+94 71 723 7290**',
+        '👋 **Welcome! I am the PRINT OPTION AI Assistant.**\n\nAsk me anything you need:\n• Live stock availability & item prices\n• How to generate a bill (Stock OUT)\n• Daily Cash Balancing & Loan Book steps\n• Hotline: **+94 71 723 7290**',
       time: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
     },
   ]);
@@ -41,10 +41,10 @@ export default function FloatingQuickContact() {
   const callUrl = 'tel:+94717237290';
 
   const quickPrompts = [
-    '📦 Stock OUT කරන්නේ කොහොමද?',
-    '💰 Cash Balance පියවර මොනවාද?',
+    '📦 How to do Stock OUT?',
+    '💰 How does Cash Balance work?',
+    '📒 How to manage Loans?',
     '📞 Contact & WhatsApp Number',
-    '📊 Excel File Upload කරන්නේ කොහොමද?',
   ];
 
   // Auto-scroll to bottom of messages
@@ -80,7 +80,7 @@ export default function FloatingQuickContact() {
       const botReply: ChatMsg = {
         id: (Date.now() + 1).toString(),
         role: 'assistant',
-        content: data.reply || 'සමාවන්න, පිළිතුර ලබාගැනීමට නොහැකි විය.',
+        content: data.reply || 'Sorry, unable to get a response right now.',
         time: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
       };
 
@@ -91,7 +91,7 @@ export default function FloatingQuickContact() {
         {
           id: (Date.now() + 1).toString(),
           role: 'assistant',
-          content: 'කණගාටුයි, සම්බන්ධතාවයේ දෝෂයක් ඇත. කරුණාකර නැවත උත්සාහ කරන්න.',
+          content: 'Sorry, a connection error occurred. Please try again.',
           time: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
         },
       ]);
@@ -105,7 +105,7 @@ export default function FloatingQuickContact() {
       {
         id: 'welcome-new',
         role: 'assistant',
-        content: 'චැට් ඉතිහාසය පිරිසිදු කළා. මගෙන් ඕනෑම දෙයක් අහන්න! 😊',
+        content: 'Chat history cleared. Ask me anything! 😊',
         time: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
       },
     ]);
@@ -261,7 +261,7 @@ export default function FloatingQuickContact() {
               type="text"
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
-              placeholder="Ask anything in Sinhala or English..."
+              placeholder="Ask anything about stock, POS, loans..."
               disabled={isTyping}
               className="flex-1 px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-700/80 text-white placeholder-slate-500 text-xs focus:ring-1 focus:ring-sky-500 focus:outline-none"
             />
