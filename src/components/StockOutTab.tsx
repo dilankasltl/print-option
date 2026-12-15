@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   ShoppingCart,
   Calendar,
@@ -14,6 +14,10 @@ import {
   CreditCard,
   Banknote,
   Building,
+  Search,
+  ChevronDown,
+  X,
+  UserCheck,
 } from 'lucide-react';
 
 interface ItemType {
@@ -63,7 +67,16 @@ export default function StockOutTab({
   const [paymentMethod, setPaymentMethod] = useState<'Cash' | 'Card' | 'Bank Transfer' | 'Credit'>('Cash');
   const [paidAmount, setPaidAmount] = useState<number>(0);
   const [discount, setDiscount] = useState<number>(0);
+  const [dueDate, setDueDate] = useState('');
   const [reason, setReason] = useState('Sale');
+
+  // Searchable Item Combobox State
+  const [itemSearchQuery, setItemSearchQuery] = useState('');
+  const [isItemDropdownOpen, setIsItemDropdownOpen] = useState(false);
+  const itemDropdownRef = useRef<HTMLDivElement>(null);
+
+  // Existing Credit Customers suggestions
+  const [creditCustomers, setCreditCustomers] = useState<Array<{ name: string; phone: string }>>([]);
 
   // Multi-item Cart for POS Billing
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -79,12 +92,53 @@ export default function StockOutTab({
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyDateFilter, setHistoryDateFilter] = useState(todayStr);
 
+  // Sort items strictly A-Z by itemName
+  const sortedItems = [...items].sort((a, b) =>
+    (a.itemName || '').localeCompare(b.itemName || '', undefined, { sensitivity: 'base' })
+  );
+
   // Find currently selected item object from items list
-  const activeItem = items.find((it) => it.itno === selectedItno);
+  const activeItem = sortedItems.find((it) => it.itno === selectedItno);
+  const exactSelectedLabel = activeItem ? `${activeItem.itno} - ${activeItem.itemName}` : '';
+  const effectiveSearchTerm =
+    itemSearchQuery === exactSelectedLabel ? '' : itemSearchQuery.trim().toLowerCase();
+
+  const filteredDropdownItems = sortedItems.filter((it) => {
+    if (!effectiveSearchTerm) return true;
+    return (
+      it.itemName.toLowerCase().includes(effectiveSearchTerm) ||
+      it.itno.toLowerCase().includes(effectiveSearchTerm) ||
+      (it.reason && it.reason.toLowerCase().includes(effectiveSearchTerm))
+    );
+  });
+
+  // Close dropdown on click outside
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (itemDropdownRef.current && !itemDropdownRef.current.contains(event.target as Node)) {
+        setIsItemDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  // Load existing credit customers for quick autocomplete
+  useEffect(() => {
+    fetch('/api/credits')
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.success && Array.isArray(data.customers)) {
+          setCreditCustomers(data.customers);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (preselectedItem) {
       setSelectedItno(preselectedItem.itno);
+      setItemSearchQuery(`${preselectedItem.itno} - ${preselectedItem.itemName}`);
       setSellingPrice(preselectedItem.unitPrice);
       setOutQty(1);
     }
@@ -160,6 +214,7 @@ export default function StockOutTab({
 
     setErrorMsg('');
     setSelectedItno('');
+    setItemSearchQuery('');
     setOutQty(1);
   };
 
@@ -209,6 +264,11 @@ export default function StockOutTab({
       ];
     }
 
+    if (paymentMethod === 'Credit' && !customerName.trim()) {
+      setErrorMsg('Please enter Customer Name for Credit sales (ණයට ගන්නා අයගේ නම ඇතුළත් කරන්න)');
+      return;
+    }
+
     setSubmitting(true);
 
     try {
@@ -223,6 +283,7 @@ export default function StockOutTab({
           paymentMethod,
           discount: Number(discount) || 0,
           paidAmount: Number(paidAmount) || 0,
+          dueDate: paymentMethod === 'Credit' ? dueDate : undefined,
           reason,
         }),
       });
@@ -231,17 +292,21 @@ export default function StockOutTab({
       if (!res.ok) throw new Error(data.error || 'Failed to record stock out');
 
       setSuccessMsg(
-        `Success! Deducted ${data.record.totalQty} items from stock. Invoice ${data.record.invoiceNo} created!`
+        paymentMethod === 'Credit'
+          ? `Credit Sale recorded in Credit Book! Invoice ${data.record.invoiceNo} created for ${customerName}.`
+          : `Success! Deducted ${data.record.totalQty} items from stock. Invoice ${data.record.invoiceNo} created!`
       );
 
       // Reset form
       setCart([]);
       setSelectedItno('');
+      setItemSearchQuery('');
       setOutQty(1);
       setCustomerName('');
       setCustomerPhone('');
       setDiscount(0);
       setPaidAmount(0);
+      setDueDate('');
 
       // Refresh items list and history
       onRefreshItems();
@@ -361,23 +426,112 @@ export default function StockOutTab({
             </div>
           )}
 
-          {/* Select Item */}
-          <div>
+          {/* Searchable Select Item Combobox */}
+          <div ref={itemDropdownRef} className="relative">
             <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
-              Select Item from Stock *
+              Select Item from Stock * <span className="text-slate-500 font-normal">(Type to Search A-Z)</span>
             </label>
-            <select
-              value={selectedItno}
-              onChange={(e) => setSelectedItno(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white text-sm focus:ring-2 focus:ring-sky-500 focus:outline-none"
-            >
-              <option value="">-- Choose Item ({items.length} items in stock) --</option>
-              {items.map((it) => (
-                <option key={it._id} value={it.itno} disabled={it.availableQty <= 0}>
-                  {it.itno} - {it.itemName} (Available: {it.availableQty}) - Rs. {it.unitPrice}
-                </option>
-              ))}
-            </select>
+            <div className="relative">
+              <Search className="w-4 h-4 text-sky-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={itemSearchQuery}
+                onFocus={() => setIsItemDropdownOpen(true)}
+                onChange={(e) => {
+                  setItemSearchQuery(e.target.value);
+                  setIsItemDropdownOpen(true);
+                  if (selectedItno && e.target.value !== exactSelectedLabel) {
+                    setSelectedItno('');
+                  }
+                }}
+                placeholder={`Type item name or code... (${sortedItems.length} items A-Z)`}
+                className="w-full pl-10 pr-16 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white placeholder-slate-500 text-sm focus:ring-2 focus:ring-sky-500 focus:outline-none"
+              />
+              <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1">
+                {(itemSearchQuery || selectedItno) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedItno('');
+                      setItemSearchQuery('');
+                      setIsItemDropdownOpen(true);
+                    }}
+                    className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition"
+                    title="Clear selection"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setIsItemDropdownOpen((prev) => !prev)}
+                  className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition"
+                  title="Toggle list"
+                >
+                  <ChevronDown
+                    className={`w-4 h-4 transition-transform ${isItemDropdownOpen ? 'rotate-180' : ''}`}
+                  />
+                </button>
+              </div>
+            </div>
+
+            {isItemDropdownOpen && (
+              <div className="absolute z-30 left-0 right-0 mt-1.5 max-h-64 overflow-y-auto rounded-2xl bg-slate-900 border border-slate-700 shadow-2xl shadow-black/80 divide-y divide-slate-800/70">
+                {filteredDropdownItems.length === 0 ? (
+                  <div className="p-4 text-center text-xs text-slate-400">
+                    No matching stock items found for &ldquo;{itemSearchQuery}&rdquo;.
+                  </div>
+                ) : (
+                  filteredDropdownItems.map((it) => {
+                    const outOfStock = it.availableQty <= 0;
+                    const isSelected = it.itno === selectedItno;
+                    return (
+                      <button
+                        key={it._id}
+                        type="button"
+                        disabled={outOfStock}
+                        onClick={() => {
+                          setSelectedItno(it.itno);
+                          setItemSearchQuery(`${it.itno} - ${it.itemName}`);
+                          setIsItemDropdownOpen(false);
+                          setErrorMsg('');
+                        }}
+                        className={`w-full text-left px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs transition ${
+                          outOfStock
+                            ? 'opacity-40 cursor-not-allowed bg-slate-950/60'
+                            : isSelected
+                            ? 'bg-sky-600/25 text-white'
+                            : 'hover:bg-slate-800/90 text-slate-200'
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-sky-950 text-cyan-300 border border-sky-800/60 shrink-0">
+                              {it.itno}
+                            </span>
+                            <span className="font-semibold truncate">{it.itemName}</span>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2.5 shrink-0 font-mono">
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                              outOfStock
+                                ? 'bg-rose-500/20 text-rose-300'
+                                : 'bg-emerald-500/15 text-emerald-400'
+                            }`}
+                          >
+                            {it.availableQty} left
+                          </span>
+                          <span className="font-bold text-sky-300">
+                            Rs. {Number(it.unitPrice).toFixed(2)}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            )}
           </div>
 
           {/* Live Item Stock Preview Card */}
@@ -505,44 +659,74 @@ export default function StockOutTab({
           )}
 
           {/* Customer & Reason Info */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">
-                Customer Name
-              </label>
-              <input
-                type="text"
-                value={customerName}
-                onChange={(e) => setCustomerName(e.target.value)}
-                placeholder="Walk-in Customer"
-                className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white text-xs focus:ring-1 focus:ring-sky-500 focus:outline-none"
-              />
-            </div>
+          <div className="space-y-3 pt-2">
+            {paymentMethod === 'Credit' && creditCustomers.length > 0 && (
+              <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25">
+                <p className="text-[11px] font-semibold text-amber-300 mb-1.5 flex items-center gap-1.5">
+                  <UserCheck className="w-3.5 h-3.5" />
+                  <span>Quick-Pick Existing Credit Customer:</span>
+                </p>
+                <div className="flex flex-wrap gap-1.5 max-h-20 overflow-y-auto">
+                  {creditCustomers.slice(0, 12).map((c, i) => (
+                    <button
+                      key={i}
+                      type="button"
+                      onClick={() => {
+                        setCustomerName(c.name);
+                        if (c.phone) setCustomerPhone(c.phone);
+                      }}
+                      className="px-2 py-1 rounded-lg bg-slate-900 hover:bg-amber-600/20 border border-slate-700 hover:border-amber-500/40 text-[11px] text-slate-200 transition"
+                    >
+                      {c.name} {c.phone ? `(${c.phone})` : ''}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">
-                Customer Phone
-              </label>
-              <input
-                type="text"
-                value={customerPhone}
-                onChange={(e) => setCustomerPhone(e.target.value)}
-                placeholder="07X XXXXXXX"
-                className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white text-xs focus:ring-1 focus:ring-sky-500 focus:outline-none"
-              />
-            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">
+                  Customer Name {paymentMethod === 'Credit' && <span className="text-amber-400">*</span>}
+                </label>
+                <input
+                  type="text"
+                  value={customerName}
+                  onChange={(e) => setCustomerName(e.target.value)}
+                  placeholder={paymentMethod === 'Credit' ? 'Required for Credit' : 'Walk-in Customer'}
+                  className={`w-full px-3 py-2 rounded-xl bg-slate-950 border text-white text-xs focus:ring-1 focus:ring-sky-500 focus:outline-none ${
+                    paymentMethod === 'Credit' && !customerName.trim()
+                      ? 'border-amber-500/60'
+                      : 'border-slate-700'
+                  }`}
+                />
+              </div>
 
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">
-                Reason / Note
-              </label>
-              <input
-                type="text"
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-                placeholder="Sale / Damage / Sample"
-                className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white text-xs focus:ring-1 focus:ring-sky-500 focus:outline-none"
-              />
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">
+                  Customer Phone
+                </label>
+                <input
+                  type="text"
+                  value={customerPhone}
+                  onChange={(e) => setCustomerPhone(e.target.value)}
+                  placeholder="07X XXXXXXX"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white text-xs focus:ring-1 focus:ring-sky-500 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">
+                  Reason / Note
+                </label>
+                <input
+                  type="text"
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  placeholder="Sale / Damage / Sample"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white text-xs focus:ring-1 focus:ring-sky-500 focus:outline-none"
+                />
+              </div>
             </div>
           </div>
         </div>
@@ -612,7 +796,7 @@ export default function StockOutTab({
                 </span>
               </div>
 
-              {/* Cash tendered input */}
+              {/* Cash tendered input OR Credit advance / due date */}
               {paymentMethod === 'Cash' && (
                 <div className="pt-2 border-t border-slate-800 flex items-center justify-between text-slate-300">
                   <span>Cash Tendered:</span>
@@ -633,6 +817,42 @@ export default function StockOutTab({
                   <span className="text-emerald-400">
                     Rs. {Math.max(0, paidAmount - (cartMode ? cartNetTotal : singleTotal - discount)).toFixed(2)}
                   </span>
+                </div>
+              )}
+
+              {paymentMethod === 'Credit' && (
+                <div className="pt-2 border-t border-slate-800 space-y-2">
+                  <div className="flex items-center justify-between text-slate-300">
+                    <span>Advance Paid (Opt):</span>
+                    <input
+                      type="number"
+                      min="0"
+                      placeholder="0"
+                      value={paidAmount || ''}
+                      onChange={(e) => setPaidAmount(Number(e.target.value))}
+                      className="w-28 px-2 py-1 rounded bg-slate-900 border border-slate-700 text-right text-emerald-400 font-mono font-bold focus:outline-none"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between text-slate-300">
+                    <span>Due Date (Opt):</span>
+                    <input
+                      type="date"
+                      value={dueDate}
+                      onChange={(e) => setDueDate(e.target.value)}
+                      className="w-32 px-2 py-1 rounded bg-slate-900 border border-slate-700 text-right text-white font-mono text-[11px] focus:outline-none"
+                    />
+                  </div>
+                  <div className="flex justify-between items-center pt-1 text-amber-400 font-bold">
+                    <span>Credit Balance (ණය):</span>
+                    <span>
+                      Rs.{' '}
+                      {Math.max(
+                        0,
+                        (cartMode ? cartNetTotal : Math.max(0, singleTotal - discount)) -
+                          (Number(paidAmount) || 0)
+                      ).toFixed(2)}
+                    </span>
+                  </div>
                 </div>
               )}
             </div>

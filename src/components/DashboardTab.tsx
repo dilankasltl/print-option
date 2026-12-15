@@ -19,6 +19,7 @@ import {
   Banknote,
   CreditCard,
   Building,
+  Receipt,
   Tag,
 } from 'lucide-react';
 
@@ -63,7 +64,7 @@ export default function DashboardTab({
   const [checkoutDate, setCheckoutDate] = useState(todayStr);
   const [checkoutCustomerName, setCheckoutCustomerName] = useState('');
   const [checkoutCustomerPhone, setCheckoutCustomerPhone] = useState('');
-  const [checkoutPaymentMethod, setCheckoutPaymentMethod] = useState<'Cash' | 'Card' | 'Bank Transfer'>('Cash');
+  const [checkoutPaymentMethod, setCheckoutPaymentMethod] = useState<'Cash' | 'Card' | 'Bank Transfer' | 'Credit'>('Cash');
   const [checkoutPaidAmount, setCheckoutPaidAmount] = useState<number>(0);
   const [checkoutSubmitting, setCheckoutSubmitting] = useState(false);
   const [checkoutError, setCheckoutError] = useState('');
@@ -104,14 +105,18 @@ export default function DashboardTab({
   );
   const lowStockItems = items.filter((it) => it.availableQty <= (it.minAlertQty || 5));
 
-  const filteredStockItems = items.filter((it) => {
-    const q = stockSearch.toLowerCase();
-    return (
-      it.itno.toLowerCase().includes(q) ||
-      it.itemName.toLowerCase().includes(q) ||
-      (it.reason && it.reason.toLowerCase().includes(q))
+  const filteredStockItems = items
+    .filter((it) => {
+      const q = stockSearch.toLowerCase();
+      return (
+        it.itno.toLowerCase().includes(q) ||
+        it.itemName.toLowerCase().includes(q) ||
+        (it.reason && it.reason.toLowerCase().includes(q))
+      );
+    })
+    .sort((a, b) =>
+      (a.itemName || '').localeCompare(b.itemName || '', undefined, { sensitivity: 'base' })
     );
-  });
 
   // Open Direct Checkout Modal for a specific item
   const handleOpenDirectCheckout = (item: any) => {
@@ -136,6 +141,10 @@ export default function DashboardTab({
     }
     if (checkoutQty > checkoutItem.availableQty) {
       setCheckoutError(`Cannot checkout ${checkoutQty}. Only ${checkoutItem.availableQty} units available!`);
+      return;
+    }
+    if (checkoutPaymentMethod === 'Credit' && !checkoutCustomerName.trim()) {
+      setCheckoutError('Please enter Customer Name for Credit sales (ණයට ගන්නා අයගේ නම)');
       return;
     }
 
@@ -685,11 +694,12 @@ export default function DashboardTab({
                 <label className="block text-[11px] font-semibold uppercase text-slate-400 mb-1.5">
                   Payment Method
                 </label>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {[
                     { id: 'Cash', label: 'Cash', icon: Banknote },
                     { id: 'Card', label: 'Card', icon: CreditCard },
                     { id: 'Bank Transfer', label: 'Transfer', icon: Building },
+                    { id: 'Credit', label: 'Credit (ණය)', icon: Receipt },
                   ].map((m) => {
                     const Icon = m.icon;
                     const isSelected = checkoutPaymentMethod === m.id;
@@ -700,7 +710,9 @@ export default function DashboardTab({
                         onClick={() => setCheckoutPaymentMethod(m.id as any)}
                         className={`flex items-center justify-center gap-1.5 p-2 rounded-xl border font-semibold text-xs transition ${
                           isSelected
-                            ? 'bg-sky-600/30 border-sky-500 text-sky-200'
+                            ? m.id === 'Credit'
+                              ? 'bg-amber-600/30 border-amber-500 text-amber-200'
+                              : 'bg-sky-600/30 border-sky-500 text-sky-200'
                             : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
                         }`}
                       >
@@ -712,14 +724,34 @@ export default function DashboardTab({
                 </div>
               </div>
 
-              {/* Optional Customer Info */}
+              {checkoutPaymentMethod === 'Credit' && (
+                <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-between gap-3">
+                  <span className="text-[11px] text-amber-300 font-semibold">
+                    Advance Paid (Opt):
+                  </span>
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="0"
+                    value={checkoutPaidAmount || ''}
+                    onChange={(e) => setCheckoutPaidAmount(Number(e.target.value))}
+                    className="w-28 px-2.5 py-1 rounded-lg bg-slate-950 border border-amber-500/40 text-right text-emerald-400 font-mono font-bold text-xs focus:outline-none"
+                  />
+                </div>
+              )}
+
+              {/* Customer Info */}
               <div className="grid grid-cols-2 gap-3 pt-1">
                 <input
                   type="text"
-                  placeholder="Customer Name"
+                  placeholder={checkoutPaymentMethod === 'Credit' ? 'Customer Name * (Required)' : 'Customer Name'}
                   value={checkoutCustomerName}
                   onChange={(e) => setCheckoutCustomerName(e.target.value)}
-                  className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white text-xs focus:ring-1 focus:ring-sky-500 focus:outline-none"
+                  className={`px-3 py-2 rounded-xl bg-slate-950 border text-white text-xs focus:ring-1 focus:ring-sky-500 focus:outline-none ${
+                    checkoutPaymentMethod === 'Credit' && !checkoutCustomerName.trim()
+                      ? 'border-amber-500/60'
+                      : 'border-slate-700'
+                  }`}
                 />
                 <input
                   type="text"

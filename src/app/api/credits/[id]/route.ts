@@ -1,0 +1,113 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { connectToDatabase } from '@/lib/mongodb';
+import CreditRecord from '@/models/CreditRecord';
+import { getAdminSession } from '@/lib/auth';
+
+// Record a payment or update credit details
+export async function PATCH(
+  req: NextRequest,
+  { params }: { params: { id: string } }
+) {
+  try {
+    const session = getAdminSession(req);
+    const recordedBy = session?.username || 'Cashier';
+
+    const { id } = params;
+    const body = await req.json();
+    const {
+      paymentAmount,
+      paymentMethod = 'Cash',
+      dateString,
+      note = '',
+      customerPhone,
+      dueDate,
+      notes,
+    } = body;
+
+    await connectToDatabase();
+
+    const record = await CreditRecord.findById(id);
+    if (!record) {
+      return NextResponse.json({ error: 'Credit record not found' }, { status: 404 });
+    }
+
+    if (paymentAmount !== undefined && Number(paymentAmount) > 0) {
+      const amountToPay = Math.min(record.balanceAmount, Number(paymentAmount));
+      if (amountToPay <= 0) {
+        return NextResponse.json(
+          { error: 'This credit bill is already fully settled' },
+          { status: 400 }
+        );
+      }
+
+      const payDate = dateString || new Date().toISOString().split('T')[0];
+
+      record.payments.push({
+        id: `pay-${Date.now()}`,
+        amount: amountToPay,
+        dateString: payDate,
+        paymentMethod,
+        note: String(note || '').trim(),
+        recordedBy,
+        paidAt: new Date(),
+      });
+
+      record.paidAmount = Math.min(record.totalAmount, (record.paidAmount || 0) + amountToPay);
+      record.balanceAmount = Math.max(0, record.totalAmount - record.paidAmount);
+      record.status =
+        record.balanceAmount <= 0 ? 'Settled' : record.paidAmount > 0 ? 'Partial' : 'Pending';
+    }
+
+    if (customerPhone !== undefined) record.customerPhone = String(customerPhone).trim();
+    if (dueDate !== undefined) record.dueDate = String(dueDate).trim();
+    if (notes !== undefined) record.notes = String(notes).trim();
+
+    await record.save();
+
+    return NextResponse.json({
+      success: true,
+      message:
+        record.status === 'Settled'
+          ? 'Credit fully settled!'
+          : 'Payment recorded successfully',
+      record,
+    });
+  } catch (error: any) {
+    console.error('Update credit error:', error);
+    return NextResponse.json(
+      { error: error.message || 'Failed to update credit record' },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(
+  req: NextRequest,
+  { params }: { params: { id: string } }
+) {
+  try {
+    const session = getAdminSession(req);
+    if (!session) {
+      return NextResponse.json({ error: 'Admin authentication required' }, { status: 401 });
+    }
+
+    const { id } = params;
+    await connectToDatabase();
+
+    const deleted = await CreditRecord.findByIdAndDelete(id);
+    if (!deleted) {
+      return NextResponse.json({ error: 'Credit record not found' }, { status: 404 });
+    }
+
+    return NextResponse.json({
+      success: true,
+      message: `Credit record for "${deleted.customerName}" deleted`,
+    });
+  } catch (error: any) {
+    console.error('Delete credit error:', error);
+    return NextResponse.json(
+      { error: error.message || 'Failed to delete credit record' },
+      { status: 500 }
+    );
+  }
+}

@@ -31,7 +31,6 @@ const ItemSchema = new Schema<IItem>(
     },
     availableQty: {
       type: Number,
-      required: [true, 'Available Quantity is required'],
       default: 0,
       min: [0, 'Available quantity cannot be negative'],
     },

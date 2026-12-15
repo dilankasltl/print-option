@@ -10,8 +10,8 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const query = searchParams.get('q') || '';
     const lowStock = searchParams.get('lowStock') === 'true';
-    const sortBy = searchParams.get('sortBy') || 'updatedAt';
-    const sortOrder = searchParams.get('sortOrder') === 'asc' ? 1 : -1;
+    const sortBy = searchParams.get('sortBy') || 'itemName';
+    const sortOrder = searchParams.get('sortOrder') === 'desc' ? -1 : 1;
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const filter: any = {};
@@ -29,6 +29,7 @@ export async function GET(req: NextRequest) {
     }
 
     const items = await Item.find(filter)
+      .collation({ locale: 'en', strength: 2 })
       .sort({ [sortBy]: sortOrder })
       .lean();
 
@@ -79,7 +80,7 @@ export async function POST(req: NextRequest) {
     const newItem = await Item.create({
       itno: cleanItno,
       itemName: String(itemName).trim(),
-      availableQty: Number(availableQty) || 0,
+      availableQty: Math.max(0, Number(availableQty) || 0),
       actualPrice: finalActualPrice,
       unitPrice: finalUnitPrice,
       costPrice: Number(costPrice) || 0,

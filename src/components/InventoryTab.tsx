@@ -60,10 +60,18 @@ export default function InventoryTab({
   const [selectedItem, setSelectedItem] = useState<ItemType | null>(null);
 
   // Add / Edit form state
-  const [formData, setFormData] = useState({
+  const [formData, setFormData] = useState<{
+    itno: string;
+    itemName: string;
+    availableQty: number | '';
+    actualPrice: number;
+    unitPrice: number;
+    reason: string;
+    minAlertQty: number;
+  }>({
     itno: '',
     itemName: '',
-    availableQty: 0,
+    availableQty: '',
     actualPrice: 0,
     unitPrice: 0,
     reason: 'Stock In',
@@ -79,17 +87,21 @@ export default function InventoryTab({
   const [uploadLoading, setUploadLoading] = useState(false);
   const [uploadSummary, setUploadSummary] = useState<any>(null);
 
-  // Filtered Items
-  const filteredItems = items.filter((item) => {
-    const q = searchTerm.toLowerCase();
-    const matchesSearch =
-      item.itno.toLowerCase().includes(q) ||
-      item.itemName.toLowerCase().includes(q) ||
-      (item.reason && item.reason.toLowerCase().includes(q));
+  // Filtered Items sorted strictly A-Z by Item Name
+  const filteredItems = items
+    .filter((item) => {
+      const q = searchTerm.toLowerCase();
+      const matchesSearch =
+        item.itno.toLowerCase().includes(q) ||
+        item.itemName.toLowerCase().includes(q) ||
+        (item.reason && item.reason.toLowerCase().includes(q));
 
-    const matchesLowStock = !filterLowStock || item.availableQty <= (item.minAlertQty || 5);
-    return matchesSearch && matchesLowStock;
-  });
+      const matchesLowStock = !filterLowStock || item.availableQty <= (item.minAlertQty || 5);
+      return matchesSearch && matchesLowStock;
+    })
+    .sort((a, b) =>
+      (a.itemName || '').localeCompare(b.itemName || '', undefined, { sensitivity: 'base' })
+    );
 
   // Open Edit Modal
   const handleOpenEdit = (item: ItemType) => {
@@ -123,7 +135,10 @@ export default function InventoryTab({
       const res = await fetch('/api/items', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData),
+        body: JSON.stringify({
+          ...formData,
+          availableQty: Math.max(0, Number(formData.availableQty) || 0),
+        }),
       });
 
       const data = await res.json();
@@ -133,7 +148,7 @@ export default function InventoryTab({
       setFormData({
         itno: '',
         itemName: '',
-        availableQty: 0,
+        availableQty: '',
         actualPrice: 0,
         unitPrice: 0,
         reason: 'Stock In',
@@ -159,7 +174,10 @@ export default function InventoryTab({
       const res = await fetch(`/api/items/${selectedItem._id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData),
+        body: JSON.stringify({
+          ...formData,
+          availableQty: Math.max(0, Number(formData.availableQty) || 0),
+        }),
       });
 
       const data = await res.json();
@@ -274,7 +292,7 @@ export default function InventoryTab({
                   setFormData({
                     itno: '',
                     itemName: '',
-                    availableQty: 0,
+                    availableQty: '',
                     actualPrice: 0,
                     unitPrice: 0,
                     reason: 'Stock In',
@@ -543,14 +561,19 @@ export default function InventoryTab({
 
                 <div>
                   <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">
-                    Available Qty *
+                    Available Qty <span className="text-slate-500 font-normal">(Optional)</span>
                   </label>
                   <input
                     type="number"
                     min="0"
+                    placeholder="0 (Optional)"
                     value={formData.availableQty}
-                    onChange={(e) => setFormData({ ...formData, availableQty: Number(e.target.value) })}
-                    required
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        availableQty: e.target.value === '' ? '' : Number(e.target.value),
+                      })
+                    }
                     className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono text-sm focus:ring-2 focus:ring-sky-500 focus:outline-none"
                   />
                 </div>

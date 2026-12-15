@@ -3,6 +3,7 @@ import { connectToDatabase } from '@/lib/mongodb';
 import StockOut from '@/models/StockOut';
 import Item from '@/models/Item';
 import CashBalance from '@/models/CashBalance';
+import CreditRecord from '@/models/CreditRecord';
 import { getAdminSession } from '@/lib/auth';
 
 export async function DELETE(
@@ -40,6 +41,11 @@ export async function DELETE(
           cashEntry.openingCash + cashEntry.cashSales - cashEntry.totalExpenses;
         await cashEntry.save();
       }
+    }
+
+    // If it was Credit sale, remove linked CreditRecord
+    if (record.paymentMethod === 'Credit') {
+      await CreditRecord.deleteMany({ stockOutId: record._id });
     }
 
     await StockOut.findByIdAndDelete(id);

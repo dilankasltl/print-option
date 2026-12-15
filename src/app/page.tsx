@@ -8,6 +8,7 @@ import DashboardTab from '@/components/DashboardTab';
 import StockOutTab from '@/components/StockOutTab';
 import InventoryTab from '@/components/InventoryTab';
 import CashBalanceTab from '@/components/CashBalanceTab';
+import CreditTab from '@/components/CreditTab';
 import BillModal from '@/components/BillModal';
 import SplashScreen from '@/components/SplashScreen';
 import ChangePasswordModal from '@/components/ChangePasswordModal';
@@ -140,6 +141,8 @@ export default function Home() {
                 onOpenBill={(sale) => setActiveSaleBill(sale)}
               />
             )}
+
+            {activeTab === 'credits' && <CreditTab isAdmin={!!adminUser} />}
 
             {activeTab === 'inventory' && (
               <InventoryTab

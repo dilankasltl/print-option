@@ -3,6 +3,7 @@ import { connectToDatabase } from '@/lib/mongodb';
 import StockOut, { IStockOutItem } from '@/models/StockOut';
 import Item from '@/models/Item';
 import CashBalance from '@/models/CashBalance';
+import CreditRecord from '@/models/CreditRecord';
 import { getAdminSession } from '@/lib/auth';
 
 function getInvoicePrefix(date: Date): string {
@@ -167,8 +168,11 @@ export async function POST(req: NextRequest) {
     }
 
     const netAmount = Math.max(0, calculatedTotalAmount - (Number(discount) || 0));
-    const finalPaid = Number(paidAmount) || netAmount;
-    const changeAmount = Math.max(0, finalPaid - netAmount);
+    const isCreditSale = paymentMethod === 'Credit';
+    const finalPaid = isCreditSale
+      ? Math.min(netAmount, Math.max(0, Number(paidAmount) || 0))
+      : Number(paidAmount) || netAmount;
+    const changeAmount = isCreditSale ? 0 : Math.max(0, finalPaid - netAmount);
 
     // Generate unique sequential invoice number
     const prefix = getInvoicePrefix(selectedDate);
@@ -222,6 +226,44 @@ export async function POST(req: NextRequest) {
           expectedClosingCash: netAmount,
         });
       }
+    } else if (isCreditSale) {
+      // Auto-record Credit Entry in Credit Book for "ණයට ගන්න අය"
+      const balanceAmount = Math.max(0, netAmount - finalPaid);
+      const status =
+        balanceAmount <= 0 ? 'Settled' : finalPaid > 0 ? 'Partial' : 'Pending';
+      const itemsDescription = processedItems
+        .map((it) => `${it.itemName} (x${it.qty})`)
+        .join(', ');
+
+      await CreditRecord.create({
+        customerName: String(customerName || '').trim() || 'Walk-in Credit Customer',
+        customerPhone: String(customerPhone || '').trim(),
+        dateString,
+        dueDate: body.dueDate ? String(body.dueDate).trim() : undefined,
+        invoiceNo,
+        stockOutId: stockOutRecord._id,
+        description: itemsDescription,
+        totalAmount: netAmount,
+        paidAmount: finalPaid,
+        balanceAmount,
+        status,
+        payments:
+          finalPaid > 0
+            ? [
+                {
+                  id: `init-${Date.now()}`,
+                  amount: finalPaid,
+                  dateString,
+                  paymentMethod: 'Cash',
+                  note: 'Initial advance at checkout',
+                  recordedBy,
+                  paidAt: new Date(),
+                },
+              ]
+            : [],
+        notes: String(reason || 'POS Credit Sale').trim(),
+        recordedBy,
+      });
     }
 
     return NextResponse.json({
