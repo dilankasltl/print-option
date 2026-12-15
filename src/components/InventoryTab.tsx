@@ -87,7 +87,7 @@ export default function InventoryTab({
   const [uploadLoading, setUploadLoading] = useState(false);
   const [uploadSummary, setUploadSummary] = useState<any>(null);
 
-  // Filtered Items sorted strictly A-Z by Item Name
+  // Filtered Items sorted in ITNO order (natural alphanumeric + numeric order)
   const filteredItems = items
     .filter((item) => {
       const q = searchTerm.toLowerCase();
@@ -100,7 +100,10 @@ export default function InventoryTab({
       return matchesSearch && matchesLowStock;
     })
     .sort((a, b) =>
-      (a.itemName || '').localeCompare(b.itemName || '', undefined, { sensitivity: 'base' })
+      (a.itno || '').localeCompare(b.itno || '', undefined, {
+        numeric: true,
+        sensitivity: 'base',
+      })
     );
 
   // Open Edit Modal
