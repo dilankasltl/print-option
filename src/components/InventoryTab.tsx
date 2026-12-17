@@ -9,7 +9,6 @@ import {
   Search,
   Edit2,
   Trash2,
-  AlertTriangle,
   Check,
   X,
   Upload,
@@ -48,7 +47,6 @@ export default function InventoryTab({
   onOpenLogin,
 }: InventoryTabProps) {
   const [searchTerm, setSearchTerm] = useState('');
-  const [filterLowStock, setFilterLowStock] = useState(false);
 
   // Modals state
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -91,13 +89,11 @@ export default function InventoryTab({
   const filteredItems = items
     .filter((item) => {
       const q = searchTerm.toLowerCase();
-      const matchesSearch =
+      return (
         item.itno.toLowerCase().includes(q) ||
         item.itemName.toLowerCase().includes(q) ||
-        (item.reason && item.reason.toLowerCase().includes(q));
-
-      const matchesLowStock = !filterLowStock || item.availableQty <= (item.minAlertQty || 5);
-      return matchesSearch && matchesLowStock;
+        (item.reason && item.reason.toLowerCase().includes(q))
+      );
     })
     .sort((a, b) =>
       (a.itno || '').localeCompare(b.itno || '', undefined, {
@@ -365,20 +361,7 @@ export default function InventoryTab({
           />
         </div>
 
-        <div className="flex items-center gap-3 w-full sm:w-auto justify-between sm:justify-end">
-          <label className="flex items-center gap-2 text-xs font-medium text-slate-300 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={filterLowStock}
-              onChange={(e) => setFilterLowStock(e.target.checked)}
-              className="w-4 h-4 rounded border-slate-700 text-amber-500 focus:ring-amber-500 bg-slate-800"
-            />
-            <span className="flex items-center gap-1.5 text-amber-400">
-              <AlertTriangle className="w-3.5 h-3.5" />
-              Low Stock Only
-            </span>
-          </label>
-
+        <div className="flex items-center gap-3 w-full sm:w-auto justify-end">
           <span className="text-xs text-slate-400 font-mono">
             Total: <strong className="text-sky-400">{filteredItems.length}</strong> items
           </span>
@@ -420,7 +403,6 @@ export default function InventoryTab({
                 </tr>
               ) : (
                 filteredItems.map((item) => {
-                  const isLow = item.availableQty <= (item.minAlertQty || 5);
                   const isOutOfStock = item.availableQty <= 0;
 
                   return (
@@ -434,15 +416,11 @@ export default function InventoryTab({
                       <td className="py-3.5 px-4 sm:px-6 font-medium text-white">
                         <div className="flex items-center gap-2">
                           <span>{item.itemName}</span>
-                          {isOutOfStock ? (
+                          {isOutOfStock && (
                             <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/10 text-rose-400 border border-rose-500/30">
                               Out of Stock
                             </span>
-                          ) : isLow ? (
-                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/10 text-amber-400 border border-amber-500/30">
-                              Low Stock
-                            </span>
-                          ) : null}
+                          )}
                         </div>
                       </td>
                       <td className="py-3.5 px-4 sm:px-6 text-center">
@@ -450,8 +428,6 @@ export default function InventoryTab({
                           className={`inline-block px-3 py-1 rounded-xl font-bold font-mono text-xs ${
                             isOutOfStock
                               ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
-                              : isLow
-                              ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
                               : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
                           }`}
                         >
@@ -628,32 +604,17 @@ export default function InventoryTab({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">
-                    Low Stock Alert Qty
-                  </label>
-                  <input
-                    type="number"
-                    min="1"
-                    value={formData.minAlertQty}
-                    onChange={(e) => setFormData({ ...formData, minAlertQty: Number(e.target.value) })}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono text-sm focus:ring-2 focus:ring-sky-500 focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">
-                    Reason / Notes / Category
-                  </label>
-                  <input
-                    type="text"
-                    value={formData.reason}
-                    onChange={(e) => setFormData({ ...formData, reason: e.target.value })}
-                    placeholder="e.g. Regular Stock, Office Supplies"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white text-sm focus:ring-2 focus:ring-sky-500 focus:outline-none"
-                  />
-                </div>
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">
+                  Reason / Notes / Category
+                </label>
+                <input
+                  type="text"
+                  value={formData.reason}
+                  onChange={(e) => setFormData({ ...formData, reason: e.target.value })}
+                  placeholder="e.g. Regular Stock, Office Supplies"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white text-sm focus:ring-2 focus:ring-sky-500 focus:outline-none"
+                />
               </div>
 
               <div className="pt-4 flex items-center justify-end gap-3 border-t border-slate-800">

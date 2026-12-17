@@ -142,7 +142,13 @@ export default function Home() {
               />
             )}
 
-            {activeTab === 'credits' && <CreditTab isAdmin={!!adminUser} />}
+            {activeTab === 'credits' && (
+              <CreditTab
+                isAdmin={!!adminUser}
+                items={items}
+                onRefreshItems={fetchItems}
+              />
+            )}
 
             {activeTab === 'inventory' && (
               <InventoryTab

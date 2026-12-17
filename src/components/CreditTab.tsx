@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   BookOpen,
   Plus,
@@ -21,7 +21,27 @@ import {
   Building,
   History,
   UserCheck,
+  Package,
+  ChevronDown,
 } from 'lucide-react';
+
+interface StockItemOption {
+  _id: string;
+  itno: string;
+  itemName: string;
+  availableQty: number;
+  actualPrice?: number;
+  unitPrice: number;
+  reason?: string;
+}
+
+interface SelectedLoanItem {
+  itno: string;
+  itemName: string;
+  qty: number;
+  unitPrice: number;
+  availableQty: number;
+}
 
 interface CreditPayment {
   id: string;
@@ -53,6 +73,8 @@ interface CreditRecordType {
 
 interface CreditTabProps {
   isAdmin?: boolean;
+  items?: StockItemOption[];
+  onRefreshItems?: () => void;
 }
 
 function formatWhatsAppNumber(phone?: string): string | null {
@@ -67,8 +89,20 @@ function formatWhatsAppNumber(phone?: string): string | null {
   return digits;
 }
 
-export default function CreditTab({ isAdmin = false }: CreditTabProps) {
-  const todayStr = new Date().toISOString().split('T')[0];
+function getLocalTodayStr(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export default function CreditTab({
+  isAdmin = false,
+  items = [],
+  onRefreshItems,
+}: CreditTabProps) {
+  const todayStr = getLocalTodayStr();
 
   const [records, setRecords] = useState<CreditRecordType[]>([]);
   const [customersList, setCustomersList] = useState<Array<{ name: string; phone: string }>>([]);
@@ -101,6 +135,108 @@ export default function CreditTab({ isAdmin = false }: CreditTabProps) {
   });
   const [addSubmitting, setAddSubmitting] = useState(false);
   const [addError, setAddError] = useState('');
+
+  // Stock Item Selector state inside Add Loan Modal
+  const [loanItemSearch, setLoanItemSearch] = useState('');
+  const [isLoanItemDropdownOpen, setIsLoanItemDropdownOpen] = useState(false);
+  const [selectedLoanItems, setSelectedLoanItems] = useState<SelectedLoanItem[]>([]);
+  const [deductStockOnLoan, setDeductStockOnLoan] = useState(false);
+  const loanItemDropdownRef = useRef<HTMLDivElement>(null);
+
+  const sortedStockItems = [...items].sort((a, b) =>
+    (a.itno || '').localeCompare(b.itno || '', undefined, {
+      numeric: true,
+      sensitivity: 'base',
+    })
+  );
+
+  const filteredStockItems = sortedStockItems.filter((it) => {
+    const q = loanItemSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      it.itemName.toLowerCase().includes(q) ||
+      it.itno.toLowerCase().includes(q) ||
+      (it.reason && it.reason.toLowerCase().includes(q))
+    );
+  });
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        loanItemDropdownRef.current &&
+        !loanItemDropdownRef.current.contains(event.target as Node)
+      ) {
+        setIsLoanItemDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const syncFormWithSelectedItems = (updatedItems: SelectedLoanItem[]) => {
+    setSelectedLoanItems(updatedItems);
+    if (updatedItems.length > 0) {
+      const desc = updatedItems
+        .map((it) => `${it.itno} - ${it.itemName} (x${it.qty})`)
+        .join(', ');
+      const total = updatedItems.reduce(
+        (sum, it) => sum + (Number(it.qty) || 1) * (Number(it.unitPrice) || 0),
+        0
+      );
+      setAddForm((prev) => ({
+        ...prev,
+        description: desc,
+        totalAmount: total > 0 ? total.toFixed(2) : prev.totalAmount,
+      }));
+    } else {
+      setDeductStockOnLoan(false);
+    }
+  };
+
+  const handlePickStockItem = (stockItem: StockItemOption) => {
+    const existingIndex = selectedLoanItems.findIndex(
+      (s) => s.itno === stockItem.itno
+    );
+    let updated: SelectedLoanItem[];
+    if (existingIndex > -1) {
+      updated = selectedLoanItems.map((s, idx) =>
+        idx === existingIndex ? { ...s, qty: s.qty + 1 } : s
+      );
+    } else {
+      updated = [
+        ...selectedLoanItems,
+        {
+          itno: stockItem.itno,
+          itemName: stockItem.itemName,
+          qty: 1,
+          unitPrice: Number(stockItem.unitPrice) || 0,
+          availableQty: Number(stockItem.availableQty) || 0,
+        },
+      ];
+    }
+    syncFormWithSelectedItems(updated);
+    setLoanItemSearch('');
+    setIsLoanItemDropdownOpen(false);
+  };
+
+  const handleUpdateSelectedQty = (index: number, newQty: number) => {
+    const updated = selectedLoanItems.map((it, idx) =>
+      idx === index ? { ...it, qty: Math.max(1, newQty || 1) } : it
+    );
+    syncFormWithSelectedItems(updated);
+  };
+
+  const handleUpdateSelectedPrice = (index: number, newPrice: number) => {
+    const updated = selectedLoanItems.map((it, idx) =>
+      idx === index ? { ...it, unitPrice: Math.max(0, newPrice || 0) } : it
+    );
+    syncFormWithSelectedItems(updated);
+  };
+
+  const handleRemoveSelectedItem = (index: number) => {
+    const updated = selectedLoanItems.filter((_, idx) => idx !== index);
+    syncFormWithSelectedItems(updated);
+  };
 
   // Payment / Settlement Modal
   const [selectedCredit, setSelectedCredit] = useState<CreditRecordType | null>(null);
@@ -185,10 +321,17 @@ export default function CreditTab({ isAdmin = false }: CreditTabProps) {
           ...addForm,
           totalAmount: total,
           paidAmount: Number(addForm.paidAmount) || 0,
+          selectedItems: selectedLoanItems.map((it) => ({
+            itno: it.itno,
+            itemName: it.itemName,
+            qty: it.qty,
+            unitPrice: it.unitPrice,
+          })),
+          deductStock: deductStockOnLoan && selectedLoanItems.length > 0,
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to add credit entry');
+      if (!res.ok) throw new Error(data.error || 'Failed to add loan entry');
 
       setIsAddModalOpen(false);
       setAddForm({
@@ -201,7 +344,13 @@ export default function CreditTab({ isAdmin = false }: CreditTabProps) {
         dueDate: '',
         notes: '',
       });
+      setSelectedLoanItems([]);
+      setLoanItemSearch('');
+      setDeductStockOnLoan(false);
       fetchCredits();
+      if (deductStockOnLoan && onRefreshItems) {
+        onRefreshItems();
+      }
     } catch (err: any) {
       setAddError(err.message);
     } finally {
@@ -330,6 +479,9 @@ export default function CreditTab({ isAdmin = false }: CreditTabProps) {
           <button
             onClick={() => {
               setAddError('');
+              setSelectedLoanItems([]);
+              setLoanItemSearch('');
+              setDeductStockOnLoan(false);
               setIsAddModalOpen(true);
             }}
             className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white font-bold text-xs sm:text-sm shadow-lg shadow-amber-600/30 transition-all hover:scale-105"
@@ -833,6 +985,168 @@ export default function CreditTab({ isAdmin = false }: CreditTabProps) {
                 </div>
               </div>
 
+              {/* Searchable Stock Item Selector */}
+              <div ref={loanItemDropdownRef} className="relative">
+                <label className="block font-semibold uppercase tracking-wider text-slate-300 mb-1 flex items-center justify-between">
+                  <span>Select Items from Stock</span>
+                  <span className="text-[10px] text-slate-500 font-normal normal-case">
+                    Type name/ITNO or click to browse ({sortedStockItems.length} items)
+                  </span>
+                </label>
+                <div className="relative">
+                  <Package className="w-4 h-4 text-amber-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={loanItemSearch}
+                    onFocus={() => setIsLoanItemDropdownOpen(true)}
+                    onChange={(e) => {
+                      setLoanItemSearch(e.target.value);
+                      setIsLoanItemDropdownOpen(true);
+                    }}
+                    placeholder="Type item name or code to pick from stock..."
+                    className="w-full pl-9 pr-14 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white placeholder-slate-500 text-xs sm:text-sm focus:ring-2 focus:ring-amber-500 focus:outline-none"
+                  />
+                  <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
+                    {loanItemSearch && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLoanItemSearch('');
+                          setIsLoanItemDropdownOpen(true);
+                        }}
+                        className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800"
+                        title="Clear search"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setIsLoanItemDropdownOpen((prev) => !prev)}
+                      className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800"
+                      title="Toggle item list"
+                    >
+                      <ChevronDown
+                        className={`w-4 h-4 transition-transform ${
+                          isLoanItemDropdownOpen ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+                  </div>
+                </div>
+
+                {isLoanItemDropdownOpen && (
+                  <div className="absolute z-30 left-0 right-0 mt-1.5 max-h-56 overflow-y-auto rounded-2xl bg-slate-950 border border-slate-700 shadow-2xl divide-y divide-slate-800/80">
+                    {filteredStockItems.length === 0 ? (
+                      <div className="p-4 text-center text-xs text-slate-400">
+                        No matching items found for &ldquo;{loanItemSearch}&rdquo;.
+                      </div>
+                    ) : (
+                      filteredStockItems.map((it) => (
+                        <button
+                          key={it._id}
+                          type="button"
+                          onClick={() => handlePickStockItem(it)}
+                          className="w-full text-left px-3 py-2.5 flex items-center justify-between gap-2 hover:bg-amber-500/10 transition text-xs"
+                        >
+                          <div className="min-w-0 flex-1 flex items-center gap-2">
+                            <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-sky-950 text-cyan-300 border border-sky-800/60 shrink-0">
+                              {it.itno}
+                            </span>
+                            <span className="font-semibold text-white truncate">
+                              {it.itemName}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2.5 shrink-0 font-mono">
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
+                              Qty: {it.availableQty}
+                            </span>
+                            <span className="font-bold text-emerald-400">
+                              Rs. {Number(it.unitPrice).toFixed(2)}
+                            </span>
+                          </div>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                )}
+
+                {/* Selected Stock Items Cart */}
+                {selectedLoanItems.length > 0 && (
+                  <div className="mt-2.5 space-y-2 p-2.5 rounded-2xl bg-slate-950/90 border border-amber-500/30">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-bold text-amber-300">
+                        Selected Items ({selectedLoanItems.length})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => syncFormWithSelectedItems([])}
+                        className="text-[10px] text-rose-400 hover:underline"
+                      >
+                        Clear all
+                      </button>
+                    </div>
+                    <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
+                      {selectedLoanItems.map((it, idx) => (
+                        <div
+                          key={it.itno}
+                          className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 p-2 rounded-xl bg-slate-900 border border-slate-800 text-[11px]"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className="font-semibold text-white truncate">
+                              <span className="font-mono text-cyan-400 mr-1.5">{it.itno}</span>
+                              {it.itemName}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0 font-mono">
+                            <input
+                              type="number"
+                              min="1"
+                              value={it.qty}
+                              onChange={(e) =>
+                                handleUpdateSelectedQty(idx, Number(e.target.value))
+                              }
+                              className="w-12 px-1.5 py-1 rounded bg-slate-950 border border-slate-700 text-center text-white font-bold"
+                              title="Quantity"
+                            />
+                            <span className="text-slate-500">&times;</span>
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              value={it.unitPrice}
+                              onChange={(e) =>
+                                handleUpdateSelectedPrice(idx, Number(e.target.value))
+                              }
+                              className="w-20 px-1.5 py-1 rounded bg-slate-950 border border-slate-700 text-right text-emerald-400 font-bold"
+                              title="Unit Price (LKR)"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveSelectedItem(idx)}
+                              className="p-1 rounded text-rose-400 hover:bg-rose-500/20"
+                              title="Remove item"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    <label className="flex items-center gap-2 pt-1 text-[11px] text-slate-300 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={deductStockOnLoan}
+                        onChange={(e) => setDeductStockOnLoan(e.target.checked)}
+                        className="w-3.5 h-3.5 rounded border-slate-700 text-amber-500 focus:ring-amber-500 bg-slate-900"
+                      />
+                      <span>Deduct selected quantities from Stock Inventory</span>
+                    </label>
+                  </div>
+                )}
+              </div>
+
               <div>
                 <label className="block font-semibold uppercase tracking-wider text-slate-300 mb-1">
                   Items / Printing Job Description *
@@ -842,7 +1156,7 @@ export default function CreditTab({ isAdmin = false }: CreditTabProps) {
                   required
                   value={addForm.description}
                   onChange={(e) => setAddForm({ ...addForm, description: e.target.value })}
-                  placeholder="e.g. 500 Flyers / Sublimation Mug / Photocopy"
+                  placeholder="Selected items auto-fill here, or type custom job..."
                   className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white text-sm focus:ring-2 focus:ring-amber-500 focus:outline-none"
                 />
               </div>

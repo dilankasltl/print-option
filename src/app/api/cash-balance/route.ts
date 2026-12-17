@@ -22,15 +22,14 @@ export async function GET(req: NextRequest) {
       const allDaysInRange: string[] = [];
 
       if (period === 'week') {
-        const curr = new Date(queryDate + 'T00:00:00');
-        const day = curr.getDay(); // 0 is Sun, 1 is Mon...
-        const diffToMonday = curr.getDate() - day + (day === 0 ? -6 : 1);
-        const monday = new Date(curr);
-        monday.setDate(diffToMonday);
+        const [y, m, dNum] = queryDate.split('-').map(Number);
+        const curr = new Date(Date.UTC(y, m - 1, dNum));
+        const day = curr.getUTCDay(); // 0 is Sun, 1 is Mon...
+        const diffToMonday = curr.getUTCDate() - day + (day === 0 ? -6 : 1);
+        const monday = new Date(Date.UTC(y, m - 1, diffToMonday));
 
         for (let i = 0; i < 7; i++) {
-          const d = new Date(monday);
-          d.setDate(monday.getDate() + i);
+          const d = new Date(Date.UTC(monday.getUTCFullYear(), monday.getUTCMonth(), monday.getUTCDate() + i));
           const dStr = d.toISOString().split('T')[0];
           allDaysInRange.push(dStr);
         }

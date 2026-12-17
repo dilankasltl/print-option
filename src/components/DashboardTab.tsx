@@ -6,7 +6,6 @@ import {
   Package,
   ShoppingCart,
   DollarSign,
-  AlertTriangle,
   Calendar,
   Printer,
   ArrowRight,
@@ -38,7 +37,14 @@ export default function DashboardTab({
   onNavigateToStockOut,
   onNavigateToInventory,
 }: DashboardTabProps) {
-  const todayStr = new Date().toISOString().split('T')[0];
+  const getLocalTodayStr = () => {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  };
+  const todayStr = getLocalTodayStr();
   const currentMonthStr = todayStr.substring(0, 7);
 
   const [filterMode, setFilterMode] = useState<'day' | 'range' | 'month'>('day');
@@ -103,7 +109,6 @@ export default function DashboardTab({
     (acc, it) => acc + (it.availableQty || 0) * (it.unitPrice || 0),
     0
   );
-  const lowStockItems = items.filter((it) => it.availableQty <= (it.minAlertQty || 5));
 
   const filteredStockItems = items
     .filter((it) => {
@@ -358,22 +363,22 @@ export default function DashboardTab({
           </p>
         </div>
 
-        {/* KPI 4: Low Stock Alert Count */}
+        {/* KPI 4: Total Inventory Items */}
         <div
           onClick={onNavigateToInventory}
-          className="bg-gradient-to-br from-slate-900 to-slate-950 border border-slate-800 p-5 rounded-3xl shadow-xl relative overflow-hidden cursor-pointer hover:border-amber-500/50 transition group"
+          className="bg-gradient-to-br from-slate-900 to-slate-950 border border-slate-800 p-5 rounded-3xl shadow-xl relative overflow-hidden cursor-pointer hover:border-sky-500/50 transition group"
         >
           <div className="flex items-center justify-between text-slate-400 mb-2">
-            <span className="text-xs font-bold uppercase tracking-wider text-amber-400">
-              Low Stock Alerts
+            <span className="text-xs font-bold uppercase tracking-wider text-cyan-400">
+              Total Stock Items
             </span>
-            <AlertTriangle className="w-4 h-4 text-amber-400 group-hover:scale-110 transition-transform" />
+            <Package className="w-4 h-4 text-cyan-400 group-hover:scale-110 transition-transform" />
           </div>
-          <p className="font-mono font-black text-3xl text-amber-400">
-            {lowStockItems.length}
+          <p className="font-mono font-black text-3xl text-cyan-400">
+            {items.length}
           </p>
-          <p className="text-[11px] text-amber-400/80 mt-2 flex items-center gap-1">
-            <span>Items need restock</span>
+          <p className="text-[11px] text-cyan-400/80 mt-2 flex items-center gap-1">
+            <span>View all stock items</span>
             <ArrowRight className="w-3 h-3 group-hover:translate-x-1 transition-transform" />
           </p>
         </div>
@@ -514,7 +519,6 @@ export default function DashboardTab({
             ) : (
               filteredStockItems.map((item) => {
                 const isOutOfStock = item.availableQty <= 0;
-                const isLow = item.availableQty <= (item.minAlertQty || 5);
 
                 // Calculate Actual Price (Original / Retail) and Discount Price
                 const actualPrice =
@@ -570,8 +574,6 @@ export default function DashboardTab({
                           className={`inline-block px-2 py-0.5 rounded-md font-mono font-bold text-[11px] ${
                             isOutOfStock
                               ? 'bg-rose-500/20 text-rose-300'
-                              : isLow
-                              ? 'bg-amber-500/20 text-amber-300'
                               : 'bg-emerald-500/20 text-emerald-300'
                           }`}
                         >

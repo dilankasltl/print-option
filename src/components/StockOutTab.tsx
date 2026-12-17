@@ -55,7 +55,15 @@ export default function StockOutTab({
   onRefreshItems,
   onOpenBill,
 }: StockOutTabProps) {
-  const todayStr = new Date().toISOString().split('T')[0];
+  const getLocalTodayStr = () => {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  };
+  const todayStr = getLocalTodayStr();
+  const currentMonthStr = todayStr.substring(0, 7);
 
   // Sale Entry Form State
   const [selectedDate, setSelectedDate] = useState(todayStr);
@@ -87,10 +95,19 @@ export default function StockOutTab({
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
 
-  // History state
+  // History state (Default: Month Wise showing current month live)
   const [historyRecords, setHistoryRecords] = useState<any[]>([]);
+  const [historySummary, setHistorySummary] = useState<{
+    totalOutQty: number;
+    totalSalesRevenue: number;
+    totalCashSales: number;
+  }>({ totalOutQty: 0, totalSalesRevenue: 0, totalCashSales: 0 });
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyFilterMode, setHistoryFilterMode] = useState<'month' | 'date' | 'range'>('month');
   const [historyDateFilter, setHistoryDateFilter] = useState(todayStr);
+  const [historyStartDate, setHistoryStartDate] = useState(todayStr);
+  const [historyEndDate, setHistoryEndDate] = useState(todayStr);
+  const [historyMonthFilter, setHistoryMonthFilter] = useState(currentMonthStr);
 
   // Sort items strictly A-Z by itemName
   const sortedItems = [...items].sort((a, b) =>
@@ -150,14 +167,26 @@ export default function StockOutTab({
     }
   }, [selectedItno, activeItem]);
 
-  // Load history records for the selected date
-  const loadHistory = async (dateStr: string) => {
+  // Load history records for Date / Date Range / Month
+  const loadHistory = async () => {
     setHistoryLoading(true);
     try {
-      const res = await fetch(`/api/stock-out?date=${dateStr}`);
+      let url = '/api/stock-out?';
+      if (historyFilterMode === 'date') {
+        url += `date=${historyDateFilter}`;
+      } else if (historyFilterMode === 'range') {
+        url += `startDate=${historyStartDate}&endDate=${historyEndDate}`;
+      } else {
+        url += `month=${historyMonthFilter}`;
+      }
+
+      const res = await fetch(url);
       const data = await res.json();
       if (data.success) {
         setHistoryRecords(data.records || []);
+        setHistorySummary(
+          data.summary || { totalOutQty: 0, totalSalesRevenue: 0, totalCashSales: 0 }
+        );
       }
     } catch (err) {
       console.error(err);
@@ -167,8 +196,8 @@ export default function StockOutTab({
   };
 
   useEffect(() => {
-    loadHistory(historyDateFilter);
-  }, [historyDateFilter]);
+    loadHistory();
+  }, [historyFilterMode, historyDateFilter, historyStartDate, historyEndDate, historyMonthFilter]);
 
   // Add Item to Cart (for multi-item sales)
   const handleAddToCart = () => {
@@ -310,7 +339,7 @@ export default function StockOutTab({
 
       // Refresh items list and history
       onRefreshItems();
-      loadHistory(historyDateFilter);
+      loadHistory();
 
       // Open printable bill
       onOpenBill(data.record);
@@ -336,7 +365,7 @@ export default function StockOutTab({
 
       alert(data.message);
       onRefreshItems();
-      loadHistory(historyDateFilter);
+      loadHistory();
     } catch (err: any) {
       alert(err.message);
     }
@@ -881,26 +910,126 @@ export default function StockOutTab({
       </div>
 
       {/* Stock OUT History Section */}
-      <div className="bg-slate-900/60 border border-slate-800 rounded-3xl p-6 shadow-xl space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-800">
+      <div className="bg-slate-900/60 border border-slate-800 rounded-3xl p-5 sm:p-6 shadow-xl space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-800">
           <div>
             <h3 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
               <Receipt className="w-5 h-5 text-sky-400" />
-              <span>Stock OUT / Sales Log for Date</span>
+              <span>Stock OUT / Sales Log</span>
             </h3>
             <p className="text-xs text-slate-400">
-              Transactions recorded on selected date with print and refund options.
+              Live current month sales by default &mdash; filter by Month Wise, Date Wise, or Date Range Wise.
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-slate-400">Filter Date:</span>
-            <input
-              type="date"
-              value={historyDateFilter}
-              onChange={(e) => setHistoryDateFilter(e.target.value)}
-              className="bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-white font-mono text-xs focus:ring-1 focus:ring-sky-500 focus:outline-none"
-            />
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+            {/* Mode Switcher: Month Wise / Date Wise / Date Range Wise */}
+            <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800 self-start sm:self-auto">
+              <button
+                type="button"
+                onClick={() => setHistoryFilterMode('month')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                  historyFilterMode === 'month'
+                    ? 'bg-sky-600 text-white shadow'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Month Wise
+              </button>
+              <button
+                type="button"
+                onClick={() => setHistoryFilterMode('date')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                  historyFilterMode === 'date'
+                    ? 'bg-sky-600 text-white shadow'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Date Wise
+              </button>
+              <button
+                type="button"
+                onClick={() => setHistoryFilterMode('range')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                  historyFilterMode === 'range'
+                    ? 'bg-sky-600 text-white shadow'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Date Range
+              </button>
+            </div>
+
+            {/* Dynamic Date / Range / Month Picker */}
+            <div className="flex flex-wrap items-center gap-2">
+              {historyFilterMode === 'month' && (
+                <input
+                  type="month"
+                  value={historyMonthFilter}
+                  onChange={(e) => setHistoryMonthFilter(e.target.value)}
+                  className="bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-white font-mono text-xs focus:ring-1 focus:ring-sky-500 focus:outline-none"
+                />
+              )}
+
+              {historyFilterMode === 'date' && (
+                <input
+                  type="date"
+                  value={historyDateFilter}
+                  onChange={(e) => setHistoryDateFilter(e.target.value)}
+                  className="bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-white font-mono text-xs focus:ring-1 focus:ring-sky-500 focus:outline-none"
+                />
+              )}
+
+              {historyFilterMode === 'range' && (
+                <div className="flex flex-wrap items-center gap-1.5 bg-slate-950 px-2.5 py-1 rounded-xl border border-slate-700 text-xs">
+                  <span className="text-slate-400 text-[11px]">From:</span>
+                  <input
+                    type="date"
+                    value={historyStartDate}
+                    onChange={(e) => setHistoryStartDate(e.target.value)}
+                    className="bg-transparent text-white font-mono text-xs focus:outline-none"
+                  />
+                  <span className="text-slate-400 text-[11px] ml-1">To:</span>
+                  <input
+                    type="date"
+                    value={historyEndDate}
+                    onChange={(e) => setHistoryEndDate(e.target.value)}
+                    className="bg-transparent text-white font-mono text-xs focus:outline-none"
+                  />
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={loadHistory}
+                className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition"
+                title="Refresh Sales Log"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${historyLoading ? 'animate-spin' : ''}`} />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Live Period Summary Bar */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="bg-slate-950/70 border border-slate-800/80 rounded-2xl px-4 py-3 flex items-center justify-between">
+            <span className="text-xs text-slate-400 font-semibold">Transactions</span>
+            <span className="font-mono font-black text-base text-sky-400">
+              {historyRecords.length}
+            </span>
+          </div>
+          <div className="bg-slate-950/70 border border-slate-800/80 rounded-2xl px-4 py-3 flex items-center justify-between">
+            <span className="text-xs text-slate-400 font-semibold">Total OUT Qty</span>
+            <span className="font-mono font-black text-base text-rose-400">
+              {historySummary.totalOutQty || 0}
+            </span>
+          </div>
+          <div className="bg-slate-950/70 border border-slate-800/80 rounded-2xl px-4 py-3 flex items-center justify-between">
+            <span className="text-xs text-slate-400 font-semibold">Total Sales</span>
+            <span className="font-mono font-black text-base text-emerald-400">
+              Rs. {Number(historySummary.totalSalesRevenue || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+            </span>
           </div>
         </div>
 
@@ -910,7 +1039,7 @@ export default function StockOutTab({
             <thead className="bg-slate-950/80 text-slate-400 uppercase font-mono tracking-wider border-b border-slate-800">
               <tr>
                 <th className="py-3 px-4">Invoice #</th>
-                <th className="py-3 px-4">Time</th>
+                <th className="py-3 px-4">Date &amp; Time</th>
                 <th className="py-3 px-4">Items Sold</th>
                 <th className="py-3 px-4 text-center">Total Qty</th>
                 <th className="py-3 px-4 text-right">Net Amount</th>
@@ -929,20 +1058,27 @@ export default function StockOutTab({
               ) : historyRecords.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="text-center py-8 text-slate-400">
-                    No stock out records on {historyDateFilter}.
+                    {historyFilterMode === 'month'
+                      ? `No stock out records in ${historyMonthFilter}.`
+                      : historyFilterMode === 'range'
+                      ? `No stock out records between ${historyStartDate} and ${historyEndDate}.`
+                      : `No stock out records on ${historyDateFilter}.`}
                   </td>
                 </tr>
               ) : (
                 historyRecords.map((rec) => (
                   <tr key={rec._id} className="hover:bg-slate-800/40 transition">
-                    <td className="py-3 px-4 font-mono font-bold text-sky-400">
+                    <td className="py-3 px-4 font-mono font-bold text-sky-400 whitespace-nowrap">
                       {rec.invoiceNo}
                     </td>
-                    <td className="py-3 px-4 text-slate-400 font-mono">
-                      {new Date(rec.createdAt).toLocaleTimeString('en-US', {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
+                    <td className="py-3 px-4 text-slate-400 font-mono whitespace-nowrap">
+                      <span className="text-slate-300">{rec.dateString}</span>{' '}
+                      <span className="text-[11px] text-slate-500">
+                        {new Date(rec.createdAt).toLocaleTimeString('en-US', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </span>
                     </td>
                     <td className="py-3 px-4 font-medium text-white max-w-xs">
                       {rec.items?.map((it: any) => `${it.itemName} (${it.qty})`).join(', ')}

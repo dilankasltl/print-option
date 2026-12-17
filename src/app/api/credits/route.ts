@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/mongodb';
 import CreditRecord from '@/models/CreditRecord';
+import Item from '@/models/Item';
 import { getAdminSession } from '@/lib/auth';
 
 export async function GET(req: NextRequest) {
@@ -103,6 +104,8 @@ export async function POST(req: NextRequest) {
       dueDate,
       invoiceNo,
       notes = '',
+      selectedItems = [],
+      deductStock = false,
     } = body;
 
     if (!customerName || !String(customerName).trim()) {
@@ -115,7 +118,7 @@ export async function POST(req: NextRequest) {
 
     const total = Number(totalAmount);
     if (!total || total <= 0) {
-      return NextResponse.json({ error: 'Valid credit amount (> 0) is required' }, { status: 400 });
+      return NextResponse.json({ error: 'Valid loan amount (> 0) is required' }, { status: 400 });
     }
 
     const paid = Math.min(total, Math.max(0, Number(paidAmount) || 0));
@@ -124,6 +127,35 @@ export async function POST(req: NextRequest) {
     const finalDateString = dateString || new Date().toISOString().split('T')[0];
 
     await connectToDatabase();
+
+    // Optional stock deduction when selecting stock items inside Loan Book
+    if (deductStock && Array.isArray(selectedItems) && selectedItems.length > 0) {
+      for (const reqItem of selectedItems) {
+        const cleanItno = String(reqItem.itno || '').trim().toUpperCase();
+        const qty = Math.max(1, Number(reqItem.qty) || 1);
+        const dbItem = await Item.findOne({ itno: cleanItno });
+        if (!dbItem) {
+          return NextResponse.json(
+            { error: `Item "${cleanItno}" not found in stock` },
+            { status: 400 }
+          );
+        }
+        if (dbItem.availableQty < qty) {
+          return NextResponse.json(
+            {
+              error: `Insufficient stock for "${dbItem.itemName}" (${cleanItno}). Available: ${dbItem.availableQty}, Requested: ${qty}`,
+            },
+            { status: 400 }
+          );
+        }
+      }
+
+      for (const reqItem of selectedItems) {
+        const cleanItno = String(reqItem.itno || '').trim().toUpperCase();
+        const qty = Math.max(1, Number(reqItem.qty) || 1);
+        await Item.updateOne({ itno: cleanItno }, { $inc: { availableQty: -qty } });
+      }
+    }
 
     const newRecord = await CreditRecord.create({
       customerName: String(customerName).trim(),

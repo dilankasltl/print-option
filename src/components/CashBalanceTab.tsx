@@ -29,8 +29,22 @@ interface ExpenseItem {
   time: string;
 }
 
+function getLocalTodayStr(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function addDaysToDateString(dateStr: string, delta: number): string {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + delta));
+  return dt.toISOString().split('T')[0];
+}
+
 export default function CashBalanceTab() {
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = getLocalTodayStr();
   const currentMonthStr = todayStr.substring(0, 7);
 
   // View modes: 'date' (Date Wise) | 'week' (Week Wise) | 'month' (Month Wise)
@@ -192,26 +206,22 @@ export default function CashBalanceTab() {
     await saveCashData(undefined, updatedExpenses, undefined, undefined);
   };
 
-  // Day navigation shortcuts
+  // Day navigation shortcuts (timezone-safe UTC calendar arithmetic)
   const handleNavigateDay = (delta: number) => {
-    const curr = new Date(selectedDate + 'T00:00:00');
-    curr.setDate(curr.getDate() + delta);
-    setSelectedDate(curr.toISOString().split('T')[0]);
+    setSelectedDate((prev) => addDaysToDateString(prev, delta));
   };
 
   // Month navigation shortcuts
   const handleNavigateMonth = (delta: number) => {
     const [y, m] = selectedMonth.split('-').map(Number);
-    const d = new Date(y, m - 1 + delta, 1);
-    const newMonthStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    const d = new Date(Date.UTC(y, m - 1 + delta, 1));
+    const newMonthStr = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
     setSelectedMonth(newMonthStr);
   };
 
-  // Week navigation shortcuts
+  // Week navigation shortcuts (timezone-safe UTC calendar arithmetic)
   const handleNavigateWeek = (deltaDays: number) => {
-    const curr = new Date(selectedDate + 'T00:00:00');
-    curr.setDate(curr.getDate() + deltaDays);
-    setSelectedDate(curr.toISOString().split('T')[0]);
+    setSelectedDate((prev) => addDaysToDateString(prev, deltaDays));
   };
 
   // Calculations for Single Date
