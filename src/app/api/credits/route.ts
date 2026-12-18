@@ -2,7 +2,15 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/mongodb';
 import CreditRecord from '@/models/CreditRecord';
 import Item from '@/models/Item';
+import StockOut, { IStockOutItem } from '@/models/StockOut';
 import { getAdminSession } from '@/lib/auth';
+
+function getInvoicePrefix(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `PO-${y}${m}${d}`;
+}
 
 export async function GET(req: NextRequest) {
   try {
@@ -105,7 +113,7 @@ export async function POST(req: NextRequest) {
       invoiceNo,
       notes = '',
       selectedItems = [],
-      deductStock = false,
+      deductStock = true,
     } = body;
 
     if (!customerName || !String(customerName).trim()) {
@@ -128,8 +136,17 @@ export async function POST(req: NextRequest) {
 
     await connectToDatabase();
 
-    // Optional stock deduction when selecting stock items inside Loan Book
-    if (deductStock && Array.isArray(selectedItems) && selectedItems.length > 0) {
+    let finalInvoiceNo = invoiceNo ? String(invoiceNo).trim() : undefined;
+    let createdStockOutId: any = undefined;
+    let stockWasDeducted = false;
+    const creditItems: Array<{ itno: string; itemName: string; qty: number; unitPrice: number }> = [];
+
+    // Automatically deduct stock when stock items are selected on Loan entry
+    if (deductStock !== false && Array.isArray(selectedItems) && selectedItems.length > 0) {
+      const processedStockOutItems: IStockOutItem[] = [];
+      let calcTotalQty = 0;
+      let calcSubtotal = 0;
+
       for (const reqItem of selectedItems) {
         const cleanItno = String(reqItem.itno || '').trim().toUpperCase();
         const qty = Math.max(1, Number(reqItem.qty) || 1);
@@ -148,13 +165,74 @@ export async function POST(req: NextRequest) {
             { status: 400 }
           );
         }
+
+        const unitPrice =
+          reqItem.unitPrice !== undefined && reqItem.unitPrice !== null
+            ? Number(reqItem.unitPrice)
+            : dbItem.unitPrice;
+        const lineTotal = unitPrice * qty;
+
+        creditItems.push({
+          itno: dbItem.itno,
+          itemName: dbItem.itemName,
+          qty,
+          unitPrice,
+        });
+
+        processedStockOutItems.push({
+          itemId: dbItem._id,
+          itno: dbItem.itno,
+          itemName: dbItem.itemName,
+          qty,
+          actualPrice: dbItem.actualPrice || dbItem.unitPrice,
+          unitPrice,
+          total: lineTotal,
+        });
+
+        calcTotalQty += qty;
+        calcSubtotal += lineTotal;
       }
 
-      for (const reqItem of selectedItems) {
-        const cleanItno = String(reqItem.itno || '').trim().toUpperCase();
-        const qty = Math.max(1, Number(reqItem.qty) || 1);
-        await Item.updateOne({ itno: cleanItno }, { $inc: { availableQty: -qty } });
+      // Atomically decrement stock quantities
+      for (const reqItem of creditItems) {
+        await Item.updateOne(
+          { itno: reqItem.itno },
+          { $inc: { availableQty: -reqItem.qty } }
+        );
       }
+      stockWasDeducted = true;
+
+      // Record matching StockOut transaction for sales/out logs
+      const [y, m, d] = finalDateString.split('-').map(Number);
+      const selectedDate = new Date(Date.UTC(y, m - 1, d));
+      if (!finalInvoiceNo) {
+        const prefix = getInvoicePrefix(selectedDate);
+        const countToday = await StockOut.countDocuments({
+          invoiceNo: { $regex: `^${prefix}` },
+        });
+        finalInvoiceNo = `${prefix}-${String(countToday + 1).padStart(4, '0')}`;
+      }
+
+      const discountVal = Math.max(0, calcSubtotal - total);
+      const stockOutDoc = await StockOut.create({
+        invoiceNo: finalInvoiceNo,
+        date: selectedDate,
+        dateString: finalDateString,
+        items: processedStockOutItems,
+        totalQty: calcTotalQty,
+        totalAmount: calcSubtotal,
+        discount: discountVal,
+        netAmount: total,
+        paidAmount: paid,
+        changeAmount: 0,
+        paymentMethod: 'Credit',
+        customerName: String(customerName).trim(),
+        customerPhone: String(customerPhone || '').trim(),
+        reason: String(notes || 'Loan Book Sale').trim(),
+        recordedBy,
+      });
+
+      createdStockOutId = stockOutDoc._id;
     }
 
     const newRecord = await CreditRecord.create({
@@ -162,7 +240,10 @@ export async function POST(req: NextRequest) {
       customerPhone: String(customerPhone || '').trim(),
       dateString: finalDateString,
       dueDate: dueDate ? String(dueDate).trim() : undefined,
-      invoiceNo: invoiceNo ? String(invoiceNo).trim() : undefined,
+      invoiceNo: finalInvoiceNo,
+      stockOutId: createdStockOutId,
+      items: creditItems,
+      stockDeducted: stockWasDeducted,
       description: String(description).trim(),
       totalAmount: total,
       paidAmount: paid,

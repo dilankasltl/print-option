@@ -140,7 +140,7 @@ export default function CreditTab({
   const [loanItemSearch, setLoanItemSearch] = useState('');
   const [isLoanItemDropdownOpen, setIsLoanItemDropdownOpen] = useState(false);
   const [selectedLoanItems, setSelectedLoanItems] = useState<SelectedLoanItem[]>([]);
-  const [deductStockOnLoan, setDeductStockOnLoan] = useState(false);
+  const [deductStockOnLoan, setDeductStockOnLoan] = useState(true);
   const loanItemDropdownRef = useRef<HTMLDivElement>(null);
 
   const sortedStockItems = [...items].sort((a, b) =>
@@ -188,8 +188,6 @@ export default function CreditTab({
         description: desc,
         totalAmount: total > 0 ? total.toFixed(2) : prev.totalAmount,
       }));
-    } else {
-      setDeductStockOnLoan(false);
     }
   };
 
@@ -214,6 +212,7 @@ export default function CreditTab({
         },
       ];
     }
+    setDeductStockOnLoan(true);
     syncFormWithSelectedItems(updated);
     setLoanItemSearch('');
     setIsLoanItemDropdownOpen(false);
@@ -312,6 +311,16 @@ export default function CreditTab({
       return;
     }
 
+    if (deductStockOnLoan && selectedLoanItems.length > 0) {
+      const insufficient = selectedLoanItems.find((it) => it.qty > it.availableQty);
+      if (insufficient) {
+        setAddError(
+          `Insufficient stock for "${insufficient.itemName}" (${insufficient.itno}). Available: ${insufficient.availableQty}, Requested: ${insufficient.qty}.`
+        );
+        return;
+      }
+    }
+
     setAddSubmitting(true);
     try {
       const res = await fetch('/api/credits', {
@@ -346,9 +355,9 @@ export default function CreditTab({
       });
       setSelectedLoanItems([]);
       setLoanItemSearch('');
-      setDeductStockOnLoan(false);
+      setDeductStockOnLoan(true);
       fetchCredits();
-      if (deductStockOnLoan && onRefreshItems) {
+      if (deductStockOnLoan && selectedLoanItems.length > 0 && onRefreshItems) {
         onRefreshItems();
       }
     } catch (err: any) {
@@ -398,6 +407,9 @@ export default function CreditTab({
 
       setSelectedCredit(null);
       fetchCredits();
+      if (onRefreshItems) {
+        onRefreshItems();
+      }
     } catch (err: any) {
       setPayError(err.message);
     } finally {
@@ -419,6 +431,9 @@ export default function CreditTab({
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to delete');
       fetchCredits();
+      if (onRefreshItems) {
+        onRefreshItems();
+      }
     } catch (err: any) {
       alert(err.message);
     }
@@ -481,7 +496,7 @@ export default function CreditTab({
               setAddError('');
               setSelectedLoanItems([]);
               setLoanItemSearch('');
-              setDeductStockOnLoan(false);
+              setDeductStockOnLoan(true);
               setIsAddModalOpen(true);
             }}
             className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white font-bold text-xs sm:text-sm shadow-lg shadow-amber-600/30 transition-all hover:scale-105"
@@ -1058,7 +1073,13 @@ export default function CreditTab({
                             </span>
                           </div>
                           <div className="flex items-center gap-2.5 shrink-0 font-mono">
-                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
+                            <span
+                              className={`text-[10px] px-1.5 py-0.5 rounded ${
+                                it.availableQty <= 0
+                                  ? 'bg-rose-500/20 text-rose-300'
+                                  : 'bg-slate-800 text-slate-300'
+                              }`}
+                            >
                               Qty: {it.availableQty}
                             </span>
                             <span className="font-bold text-emerald-400">
@@ -1141,7 +1162,7 @@ export default function CreditTab({
                         onChange={(e) => setDeductStockOnLoan(e.target.checked)}
                         className="w-3.5 h-3.5 rounded border-slate-700 text-amber-500 focus:ring-amber-500 bg-slate-900"
                       />
-                      <span>Deduct selected quantities from Stock Inventory</span>
+                      <span>Auto-deduct selected quantities from Stock Inventory</span>
                     </label>
                   </div>
                 )}

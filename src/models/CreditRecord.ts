@@ -10,6 +10,13 @@ export interface ICreditPayment {
   paidAt: Date;
 }
 
+export interface ICreditItem {
+  itno: string;
+  itemName: string;
+  qty: number;
+  unitPrice: number;
+}
+
 export interface ICreditRecord extends Document {
   customerName: string;
   customerPhone?: string;
@@ -17,6 +24,8 @@ export interface ICreditRecord extends Document {
   dueDate?: string;   // YYYY-MM-DD
   invoiceNo?: string;
   stockOutId?: mongoose.Types.ObjectId;
+  items?: ICreditItem[];
+  stockDeducted?: boolean;
   description: string;
   totalAmount: number;
   paidAmount: number;
@@ -76,6 +85,21 @@ const CreditRecordSchema = new Schema<ICreditRecord>(
     stockOutId: {
       type: Schema.Types.ObjectId,
       ref: 'StockOut',
+    },
+    items: {
+      type: [
+        {
+          itno: { type: String, required: true },
+          itemName: { type: String, required: true },
+          qty: { type: Number, required: true },
+          unitPrice: { type: Number, default: 0 },
+        },
+      ],
+      default: [],
+    },
+    stockDeducted: {
+      type: Boolean,
+      default: false,
     },
     description: {
       type: String,

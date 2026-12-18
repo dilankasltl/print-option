@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/mongodb';
 import CreditRecord from '@/models/CreditRecord';
+import Item from '@/models/Item';
+import StockOut from '@/models/StockOut';
 import { getAdminSession } from '@/lib/auth';
 
 // Record a payment or update credit details
@@ -94,14 +96,29 @@ export async function DELETE(
     const { id } = params;
     await connectToDatabase();
 
-    const deleted = await CreditRecord.findByIdAndDelete(id);
-    if (!deleted) {
+    const record = await CreditRecord.findById(id);
+    if (!record) {
       return NextResponse.json({ error: 'Credit record not found' }, { status: 404 });
     }
 
+    // Restore stock if this loan entry deducted items (and remove linked StockOut if created by Loan Book)
+    if (record.stockDeducted && Array.isArray(record.items) && record.items.length > 0) {
+      for (const item of record.items) {
+        await Item.updateOne(
+          { itno: item.itno },
+          { $inc: { availableQty: item.qty } }
+        );
+      }
+      if (record.stockOutId) {
+        await StockOut.findByIdAndDelete(record.stockOutId);
+      }
+    }
+
+    await CreditRecord.findByIdAndDelete(id);
+
     return NextResponse.json({
       success: true,
-      message: `Credit record for "${deleted.customerName}" deleted`,
+      message: `Loan record for "${record.customerName}" deleted`,
     });
   } catch (error: any) {
     console.error('Delete credit error:', error);
