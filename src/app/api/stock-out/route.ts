@@ -99,12 +99,25 @@ export async function POST(req: NextRequest) {
     } = body;
 
     // Normalizing items array
-    let itemsToProcess: Array<{ itno: string; qty: number; unitPrice?: number }> = [];
+    let itemsToProcess: Array<{
+      itno: string;
+      qty: number;
+      unitPrice?: number;
+      actualPrice?: number;
+      deductFromItno?: string;
+    }> = [];
 
     if (Array.isArray(items) && items.length > 0) {
       itemsToProcess = items;
     } else if (body.itno && body.qty) {
-      itemsToProcess = [{ itno: body.itno, qty: Number(body.qty), unitPrice: body.unitPrice }];
+      itemsToProcess = [
+        {
+          itno: body.itno,
+          qty: Number(body.qty),
+          unitPrice: body.unitPrice,
+          deductFromItno: body.deductFromItno,
+        },
+      ];
     } else {
       return NextResponse.json(
         { error: 'At least one item with ITNO and QTY is required' },
@@ -119,6 +132,7 @@ export async function POST(req: NextRequest) {
 
     // Verify stock availability and prepare items
     const processedItems: IStockOutItem[] = [];
+    const stockDeductionTotals: Record<string, number> = {};
     let calculatedTotalAmount = 0;
     let calculatedTotalQty = 0;
 
@@ -129,18 +143,48 @@ export async function POST(req: NextRequest) {
       const dbItem = await Item.findOne({ itno: cleanItno });
       if (!dbItem) {
         return NextResponse.json(
-          { error: `Item with ITNO "${cleanItno}" was not found in stock!` },
+          { error: `Item with ITNO "${cleanItno}" was not found!` },
           { status: 400 }
         );
       }
 
-      if (dbItem.availableQty < qty) {
-        return NextResponse.json(
-          {
-            error: `Insufficient stock for "${dbItem.itemName}" (${cleanItno})! Available: ${dbItem.availableQty}, Requested: ${qty}`,
-          },
-          { status: 400 }
-        );
+      const isPrintout = Boolean(dbItem.isPrintout);
+      const cleanDeductItno = requestedItem.deductFromItno
+        ? String(requestedItem.deductFromItno).trim().toUpperCase()
+        : '';
+
+      if (isPrintout) {
+        // Printout items have no own stock; deduct from linked stock ITNO if provided
+        if (cleanDeductItno) {
+          const deductDbItem = await Item.findOne({ itno: cleanDeductItno });
+          if (!deductDbItem) {
+            return NextResponse.json(
+              { error: `Linked stock item "${cleanDeductItno}" was not found!` },
+              { status: 400 }
+            );
+          }
+          const pendingForTarget = (stockDeductionTotals[cleanDeductItno] || 0) + qty;
+          if (deductDbItem.availableQty < pendingForTarget) {
+            return NextResponse.json(
+              {
+                error: `Insufficient stock for "${deductDbItem.itemName}" (${cleanDeductItno})! Available: ${deductDbItem.availableQty}, Requested: ${pendingForTarget}`,
+              },
+              { status: 400 }
+            );
+          }
+          stockDeductionTotals[cleanDeductItno] = pendingForTarget;
+        }
+      } else {
+        const pendingForItem = (stockDeductionTotals[cleanItno] || 0) + qty;
+        if (dbItem.availableQty < pendingForItem) {
+          return NextResponse.json(
+            {
+              error: `Insufficient stock for "${dbItem.itemName}" (${cleanItno})! Available: ${dbItem.availableQty}, Requested: ${pendingForItem}`,
+            },
+            { status: 400 }
+          );
+        }
+        stockDeductionTotals[cleanItno] = pendingForItem;
       }
 
       const unitPrice =
@@ -148,8 +192,8 @@ export async function POST(req: NextRequest) {
           ? Number(requestedItem.unitPrice)
           : dbItem.unitPrice;
       const actualPrice =
-        (requestedItem as any).actualPrice !== undefined && (requestedItem as any).actualPrice !== null
-          ? Number((requestedItem as any).actualPrice)
+        requestedItem.actualPrice !== undefined && requestedItem.actualPrice !== null
+          ? Number(requestedItem.actualPrice)
           : (dbItem.actualPrice || dbItem.unitPrice);
       const total = unitPrice * qty;
 
@@ -161,6 +205,8 @@ export async function POST(req: NextRequest) {
         actualPrice,
         unitPrice,
         total,
+        isPrintout,
+        deductFromItno: isPrintout && cleanDeductItno ? cleanDeductItno : undefined,
       });
 
       calculatedTotalAmount += total;
@@ -181,12 +227,14 @@ export async function POST(req: NextRequest) {
     });
     const invoiceNo = `${prefix}-${String(countToday + 1).padStart(4, '0')}`;
 
-    // Atomically decrement stock quantity for each item
-    for (const item of processedItems) {
-      await Item.updateOne(
-        { itno: item.itno },
-        { $inc: { availableQty: -item.qty } }
-      );
+    // Atomically decrement stock quantity (using linked deductFromItno for Printout items)
+    for (const [targetItno, deductQty] of Object.entries(stockDeductionTotals)) {
+      if (deductQty > 0) {
+        await Item.updateOne(
+          { itno: targetItno },
+          { $inc: { availableQty: -deductQty } }
+        );
+      }
     }
 
     // Create StockOut record
@@ -232,7 +280,11 @@ export async function POST(req: NextRequest) {
       const status =
         balanceAmount <= 0 ? 'Settled' : finalPaid > 0 ? 'Partial' : 'Pending';
       const itemsDescription = processedItems
-        .map((it) => `${it.itemName} (x${it.qty})`)
+        .map((it) =>
+          it.deductFromItno
+            ? `${it.itemName} (x${it.qty}, from ${it.deductFromItno})`
+            : `${it.itemName} (x${it.qty})`
+        )
         .join(', ');
 
       await CreditRecord.create({
@@ -242,6 +294,15 @@ export async function POST(req: NextRequest) {
         dueDate: body.dueDate ? String(body.dueDate).trim() : undefined,
         invoiceNo,
         stockOutId: stockOutRecord._id,
+        items: processedItems.map((it) => ({
+          itno: it.itno,
+          itemName: it.itemName,
+          qty: it.qty,
+          unitPrice: it.unitPrice,
+          isPrintout: it.isPrintout,
+          deductFromItno: it.deductFromItno,
+        })),
+        stockDeducted: Object.keys(stockDeductionTotals).length > 0,
         description: itemsDescription,
         totalAmount: netAmount,
         paidAmount: finalPaid,

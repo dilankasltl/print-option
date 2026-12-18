@@ -51,7 +51,7 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json();
-    const { itno, itemName, availableQty, actualPrice, unitPrice, costPrice, reason, minAlertQty } = body;
+    const { itno, itemName, availableQty, actualPrice, unitPrice, costPrice, reason, minAlertQty, isPrintout } = body;
 
     if (!itno || !itemName) {
       return NextResponse.json(
@@ -77,15 +77,17 @@ export async function POST(req: NextRequest) {
       ? Number(actualPrice)
       : Math.round(finalUnitPrice * 1.15); // default to 15% higher if not specified
 
+    const finalIsPrintout = Boolean(isPrintout);
     const newItem = await Item.create({
       itno: cleanItno,
       itemName: String(itemName).trim(),
-      availableQty: Math.max(0, Number(availableQty) || 0),
+      availableQty: finalIsPrintout ? 0 : Math.max(0, Number(availableQty) || 0),
       actualPrice: finalActualPrice,
       unitPrice: finalUnitPrice,
       costPrice: Number(costPrice) || 0,
-      reason: reason ? String(reason).trim() : 'Stock In',
+      reason: reason ? String(reason).trim() : finalIsPrintout ? 'Printout Service' : 'Stock In',
       minAlertQty: Number(minAlertQty) || 5,
+      isPrintout: finalIsPrintout,
     });
 
     return NextResponse.json({

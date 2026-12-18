@@ -15,7 +15,7 @@ export async function PUT(
 
     const { id } = params;
     const body = await req.json();
-    const { itno, itemName, availableQty, actualPrice, unitPrice, costPrice, reason, minAlertQty } = body;
+    const { itno, itemName, availableQty, actualPrice, unitPrice, costPrice, reason, minAlertQty, isPrintout } = body;
 
     await connectToDatabase();
 
@@ -39,8 +39,16 @@ export async function PUT(
       }
     }
 
+    if (isPrintout !== undefined) {
+      item.isPrintout = Boolean(isPrintout);
+      if (item.isPrintout) {
+        item.availableQty = 0;
+      }
+    }
     if (itemName !== undefined) item.itemName = String(itemName).trim();
-    if (availableQty !== undefined) item.availableQty = Math.max(0, Number(availableQty));
+    if (availableQty !== undefined && !item.isPrintout) {
+      item.availableQty = Math.max(0, Number(availableQty));
+    }
     if (actualPrice !== undefined) item.actualPrice = Math.max(0, Number(actualPrice));
     if (unitPrice !== undefined) item.unitPrice = Math.max(0, Number(unitPrice));
     if (costPrice !== undefined) item.costPrice = Math.max(0, Number(costPrice));

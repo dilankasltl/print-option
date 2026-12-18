@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import StockDeductPicker from '@/components/StockDeductPicker';
 import {
   ShoppingCart,
   Calendar,
@@ -30,6 +31,7 @@ interface ItemType {
   costPrice?: number;
   reason: string;
   minAlertQty: number;
+  isPrintout?: boolean;
 }
 
 interface CartItem {
@@ -40,6 +42,8 @@ interface CartItem {
   unitPrice: number;
   qty: number;
   total: number;
+  isPrintout?: boolean;
+  deductFromItno?: string;
 }
 
 interface StockOutTabProps {
@@ -68,6 +72,7 @@ export default function StockOutTab({
   // Sale Entry Form State
   const [selectedDate, setSelectedDate] = useState(todayStr);
   const [selectedItno, setSelectedItno] = useState(preselectedItem?.itno || '');
+  const [deductFromItno, setDeductFromItno] = useState('');
   const [outQty, setOutQty] = useState<number>(1);
   const [sellingPrice, setSellingPrice] = useState<number>(0);
   const [customerName, setCustomerName] = useState('');
@@ -116,6 +121,10 @@ export default function StockOutTab({
 
   // Find currently selected item object from items list
   const activeItem = sortedItems.find((it) => it.itno === selectedItno);
+  const deductTargetItem =
+    activeItem?.isPrintout && deductFromItno
+      ? sortedItems.find((it) => it.itno === deductFromItno)
+      : undefined;
   const exactSelectedLabel = activeItem ? `${activeItem.itno} - ${activeItem.itemName}` : '';
   const effectiveSearchTerm =
     itemSearchQuery === exactSelectedLabel ? '' : itemSearchQuery.trim().toLowerCase();
@@ -157,6 +166,7 @@ export default function StockOutTab({
       setSelectedItno(preselectedItem.itno);
       setItemSearchQuery(`${preselectedItem.itno} - ${preselectedItem.itemName}`);
       setSellingPrice(preselectedItem.unitPrice);
+      setDeductFromItno('');
       setOutQty(1);
     }
   }, [preselectedItem]);
@@ -209,16 +219,34 @@ export default function StockOutTab({
       setErrorMsg('OUT Qty must be at least 1');
       return;
     }
-    if (outQty > activeItem.availableQty) {
+
+    if (activeItem.isPrintout) {
+      if (deductTargetItem && outQty > deductTargetItem.availableQty) {
+        setErrorMsg(
+          `Cannot deduct ${outQty} from ${deductTargetItem.itno} (${deductTargetItem.itemName}). Only ${deductTargetItem.availableQty} available!`
+        );
+        return;
+      }
+    } else if (outQty > activeItem.availableQty) {
       setErrorMsg(`Cannot add ${outQty}. Only ${activeItem.availableQty} available in stock!`);
       return;
     }
 
-    const existingIndex = cart.findIndex((c) => c.itno === activeItem.itno);
+    const cleanDeduct = activeItem.isPrintout && deductFromItno ? deductFromItno : '';
+    const existingIndex = cart.findIndex(
+      (c) => c.itno === activeItem.itno && (c.deductFromItno || '') === cleanDeduct
+    );
     if (existingIndex > -1) {
       const currentInCart = cart[existingIndex].qty;
       const newTotal = currentInCart + outQty;
-      if (newTotal > activeItem.availableQty) {
+      if (activeItem.isPrintout) {
+        if (deductTargetItem && newTotal > deductTargetItem.availableQty) {
+          setErrorMsg(
+            `Total deduction from ${deductTargetItem.itno} would be ${newTotal}, but only ${deductTargetItem.availableQty} available!`
+          );
+          return;
+        }
+      } else if (newTotal > activeItem.availableQty) {
         setErrorMsg(`Total in cart would be ${newTotal}, but only ${activeItem.availableQty} available!`);
         return;
       }
@@ -237,12 +265,15 @@ export default function StockOutTab({
           unitPrice: sellingPrice,
           qty: outQty,
           total: outQty * sellingPrice,
+          isPrintout: Boolean(activeItem.isPrintout),
+          deductFromItno: cleanDeduct || undefined,
         },
       ]);
     }
 
     setErrorMsg('');
     setSelectedItno('');
+    setDeductFromItno('');
     setItemSearchQuery('');
     setOutQty(1);
   };
@@ -257,7 +288,13 @@ export default function StockOutTab({
     setErrorMsg('');
     setSuccessMsg('');
 
-    let itemsToSubmit: Array<{ itno: string; qty: number; actualPrice?: number; unitPrice: number }> = [];
+    let itemsToSubmit: Array<{
+      itno: string;
+      qty: number;
+      actualPrice?: number;
+      unitPrice: number;
+      deductFromItno?: string;
+    }> = [];
 
     if (cartMode) {
       if (cart.length === 0) {
@@ -269,6 +306,7 @@ export default function StockOutTab({
         qty: c.qty,
         actualPrice: c.actualPrice,
         unitPrice: c.unitPrice,
+        deductFromItno: c.deductFromItno,
       }));
     } else {
       if (!activeItem) {
@@ -279,7 +317,14 @@ export default function StockOutTab({
         setErrorMsg('OUT Qty must be at least 1');
         return;
       }
-      if (outQty > activeItem.availableQty) {
+      if (activeItem.isPrintout) {
+        if (deductTargetItem && outQty > deductTargetItem.availableQty) {
+          setErrorMsg(
+            `Only ${deductTargetItem.availableQty} units available in ${deductTargetItem.itno} (${deductTargetItem.itemName})!`
+          );
+          return;
+        }
+      } else if (outQty > activeItem.availableQty) {
         setErrorMsg(`Only ${activeItem.availableQty} units available for ${activeItem.itemName}!`);
         return;
       }
@@ -289,6 +334,8 @@ export default function StockOutTab({
           qty: outQty,
           actualPrice: activeItem.actualPrice || activeItem.unitPrice,
           unitPrice: sellingPrice,
+          deductFromItno:
+            activeItem.isPrintout && deductFromItno ? deductFromItno : undefined,
         },
       ];
     }
@@ -329,6 +376,7 @@ export default function StockOutTab({
       // Reset form
       setCart([]);
       setSelectedItno('');
+      setDeductFromItno('');
       setItemSearchQuery('');
       setOutQty(1);
       setCustomerName('');
@@ -373,7 +421,13 @@ export default function StockOutTab({
 
   // Calculations for Single Mode
   const singleTotal = activeItem ? outQty * sellingPrice : 0;
-  const singleNewStock = activeItem ? Math.max(0, activeItem.availableQty - outQty) : 0;
+  const singleNewStock = activeItem?.isPrintout
+    ? deductTargetItem
+      ? Math.max(0, deductTargetItem.availableQty - outQty)
+      : 0
+    : activeItem
+    ? Math.max(0, activeItem.availableQty - outQty)
+    : 0;
 
   // Calculations for Cart Mode
   const cartSubtotal = cart.reduce((sum, it) => sum + it.total, 0);
@@ -512,7 +566,7 @@ export default function StockOutTab({
                   </div>
                 ) : (
                   filteredDropdownItems.map((it) => {
-                    const outOfStock = it.availableQty <= 0;
+                    const outOfStock = !it.isPrintout && it.availableQty <= 0;
                     const isSelected = it.itno === selectedItno;
                     return (
                       <button
@@ -521,6 +575,7 @@ export default function StockOutTab({
                         disabled={outOfStock}
                         onClick={() => {
                           setSelectedItno(it.itno);
+                          setDeductFromItno('');
                           setItemSearchQuery(`${it.itno} - ${it.itemName}`);
                           setIsItemDropdownOpen(false);
                           setErrorMsg('');
@@ -535,22 +590,34 @@ export default function StockOutTab({
                       >
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2">
-                            <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-sky-950 text-cyan-300 border border-sky-800/60 shrink-0">
+                            <span
+                              className={`font-mono text-[10px] font-bold px-1.5 py-0.5 rounded border shrink-0 ${
+                                it.isPrintout
+                                  ? 'bg-fuchsia-950 text-fuchsia-300 border-fuchsia-800/60'
+                                  : 'bg-sky-950 text-cyan-300 border-sky-800/60'
+                              }`}
+                            >
                               {it.itno}
                             </span>
                             <span className="font-semibold truncate">{it.itemName}</span>
                           </div>
                         </div>
                         <div className="flex items-center gap-2.5 shrink-0 font-mono">
-                          <span
-                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                              outOfStock
-                                ? 'bg-rose-500/20 text-rose-300'
-                                : 'bg-emerald-500/15 text-emerald-400'
-                            }`}
-                          >
-                            {it.availableQty} left
-                          </span>
+                          {it.isPrintout ? (
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-fuchsia-500/20 text-fuchsia-300">
+                              PRINTOUT
+                            </span>
+                          ) : (
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                outOfStock
+                                  ? 'bg-rose-500/20 text-rose-300'
+                                  : 'bg-emerald-500/15 text-emerald-400'
+                              }`}
+                            >
+                              {it.availableQty} left
+                            </span>
+                          )}
                           <span className="font-bold text-sky-300">
                             Rs. {Number(it.unitPrice).toFixed(2)}
                           </span>
@@ -563,13 +630,44 @@ export default function StockOutTab({
             )}
           </div>
 
+          {/* Printout Linked Stock Deduction Selector */}
+          {activeItem?.isPrintout && (
+            <div className="p-3.5 rounded-2xl bg-fuchsia-950/20 border border-fuchsia-500/35 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold text-fuchsia-300 flex items-center gap-1.5">
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Printout Item Selected ({activeItem.itno})</span>
+                </span>
+                <span className="text-[10px] text-slate-400">No own stock</span>
+              </div>
+              <StockDeductPicker
+                items={items}
+                value={deductFromItno}
+                onChange={(itno) => setDeductFromItno(itno)}
+                requiredQty={outQty}
+                label="Deduct Stock From Item (ITNO)"
+                placeholder="Search stock item to deduct (e.g. 032 - A4 Paper Rim)..."
+              />
+            </div>
+          )}
+
           {/* Live Item Stock Preview Card */}
           {activeItem && (
             <div className="p-4 rounded-2xl bg-gradient-to-r from-slate-950 to-slate-900 border border-sky-500/30 grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
               <div>
-                <p className="text-[10px] text-slate-400 uppercase">Current Stock</p>
+                <p className="text-[10px] text-slate-400 uppercase">
+                  {activeItem.isPrintout
+                    ? deductTargetItem
+                      ? `Stock (${deductTargetItem.itno})`
+                      : 'Stock Mode'
+                    : 'Current Stock'}
+                </p>
                 <p className="text-lg font-black font-mono text-white mt-0.5">
-                  {activeItem.availableQty}
+                  {activeItem.isPrintout
+                    ? deductTargetItem
+                      ? deductTargetItem.availableQty
+                      : 'Printout'
+                    : activeItem.availableQty}
                 </p>
               </div>
               <div>
@@ -581,7 +679,7 @@ export default function StockOutTab({
               <div>
                 <p className="text-[10px] text-slate-400 uppercase">New Available</p>
                 <p className="text-lg font-black font-mono text-emerald-400 mt-0.5">
-                  {singleNewStock}
+                  {activeItem.isPrintout && !deductTargetItem ? 'N/A' : singleNewStock}
                 </p>
               </div>
               <div>
@@ -608,14 +706,23 @@ export default function StockOutTab({
                 <input
                   type="number"
                   min="1"
-                  max={activeItem ? activeItem.availableQty : undefined}
+                  max={
+                    activeItem?.isPrintout
+                      ? deductTargetItem?.availableQty
+                      : activeItem?.availableQty
+                  }
                   value={outQty}
                   onChange={(e) => setOutQty(Math.max(1, Number(e.target.value)))}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono font-bold text-base focus:ring-2 focus:ring-sky-500 focus:outline-none"
                 />
-                {activeItem && (
+                {activeItem && !activeItem.isPrintout && (
                   <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400">
                     Max: {activeItem.availableQty}
+                  </span>
+                )}
+                {activeItem?.isPrintout && deductTargetItem && (
+                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-amber-300">
+                    {deductTargetItem.itno} Max: {deductTargetItem.availableQty}
                   </span>
                 )}
               </div>
@@ -666,6 +773,11 @@ export default function StockOutTab({
                         <p className="font-bold text-white">{c.itemName}</p>
                         <p className="text-slate-400 font-mono">
                           {c.itno} &bull; {c.qty} &times; Rs. {c.unitPrice}
+                          {c.deductFromItno && (
+                            <span className="ml-2 px-1.5 py-0.2 rounded bg-fuchsia-500/20 text-fuchsia-300 text-[10px]">
+                              Deducts from: {c.deductFromItno}
+                            </span>
+                          )}
                         </p>
                       </div>
                       <div className="flex items-center gap-3">
@@ -1081,7 +1193,13 @@ export default function StockOutTab({
                       </span>
                     </td>
                     <td className="py-3 px-4 font-medium text-white max-w-xs">
-                      {rec.items?.map((it: any) => `${it.itemName} (${it.qty})`).join(', ')}
+                      {rec.items
+                        ?.map((it: any) =>
+                          it.deductFromItno
+                            ? `${it.itemName} (${it.qty}, from ${it.deductFromItno})`
+                            : `${it.itemName} (${it.qty})`
+                        )
+                        .join(', ')}
                     </td>
                     <td className="py-3 px-4 text-center font-mono font-bold text-rose-400">
                       -{rec.totalQty}

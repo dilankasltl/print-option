@@ -9,6 +9,7 @@ export interface IItem extends Document {
   costPrice?: number;
   reason: string;
   minAlertQty: number;
+  isPrintout?: boolean; // Printout / Service items (no own stock; deduct from linked stock ITNO at OUT)
   createdAt: Date;
   updatedAt: Date;
 }
@@ -58,6 +59,11 @@ const ItemSchema = new Schema<IItem>(
     minAlertQty: {
       type: Number,
       default: 5,
+    },
+    isPrintout: {
+      type: Boolean,
+      default: false,
+      index: true,
     },
   },
   {

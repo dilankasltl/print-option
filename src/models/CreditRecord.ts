@@ -15,6 +15,8 @@ export interface ICreditItem {
   itemName: string;
   qty: number;
   unitPrice: number;
+  isPrintout?: boolean;
+  deductFromItno?: string;
 }
 
 export interface ICreditRecord extends Document {
@@ -93,6 +95,8 @@ const CreditRecordSchema = new Schema<ICreditRecord>(
           itemName: { type: String, required: true },
           qty: { type: Number, required: true },
           unitPrice: { type: Number, default: 0 },
+          isPrintout: { type: Boolean, default: false },
+          deductFromItno: { type: String, trim: true, uppercase: true },
         },
       ],
       default: [],

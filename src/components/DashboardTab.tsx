@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import StockDeductPicker from '@/components/StockDeductPicker';
 import {
   TrendingUp,
   Package,
@@ -62,12 +63,14 @@ export default function DashboardTab({
   });
 
   const [stockSearch, setStockSearch] = useState('');
+  const [rightListTab, setRightListTab] = useState<'all' | 'stock' | 'printout'>('all');
 
   // Dashboard Direct Checkout Modal State
   const [checkoutModalOpen, setCheckoutModalOpen] = useState(false);
   const [checkoutItem, setCheckoutItem] = useState<any | null>(null);
   const [checkoutQty, setCheckoutQty] = useState<number>(1);
   const [checkoutDate, setCheckoutDate] = useState(todayStr);
+  const [checkoutDeductItno, setCheckoutDeductItno] = useState('');
   const [checkoutCustomerName, setCheckoutCustomerName] = useState('');
   const [checkoutCustomerPhone, setCheckoutCustomerPhone] = useState('');
   const [checkoutPaymentMethod, setCheckoutPaymentMethod] = useState<'Cash' | 'Card' | 'Bank Transfer' | 'Credit'>('Cash');
@@ -104,13 +107,15 @@ export default function DashboardTab({
     fetchData();
   }, [filterMode, selectedDate, startDate, endDate, selectedMonth]);
 
-  const totalStockCount = items.reduce((acc, it) => acc + (it.availableQty || 0), 0);
-  const totalStockValue = items.reduce(
+  const physicalItems = items.filter((it) => !it.isPrintout);
+  const printoutItemsCount = items.filter((it) => it.isPrintout).length;
+  const totalStockCount = physicalItems.reduce((acc, it) => acc + (it.availableQty || 0), 0);
+  const totalStockValue = physicalItems.reduce(
     (acc, it) => acc + (it.availableQty || 0) * (it.unitPrice || 0),
     0
   );
 
-  const filteredStockItems = items
+  const filteredAllItems = items
     .filter((it) => {
       const q = stockSearch.toLowerCase();
       return (
@@ -120,14 +125,21 @@ export default function DashboardTab({
       );
     })
     .sort((a, b) =>
-      (a.itemName || '').localeCompare(b.itemName || '', undefined, { sensitivity: 'base' })
+      (a.itno || '').localeCompare(b.itno || '', undefined, {
+        numeric: true,
+        sensitivity: 'base',
+      })
     );
+
+  const filteredStockItems = filteredAllItems.filter((it) => !it.isPrintout);
+  const filteredPrintoutItems = filteredAllItems.filter((it) => it.isPrintout);
 
   // Open Direct Checkout Modal for a specific item
   const handleOpenDirectCheckout = (item: any) => {
     setCheckoutItem(item);
     setCheckoutQty(1);
     setCheckoutDate(todayStr);
+    setCheckoutDeductItno('');
     setCheckoutCustomerName('');
     setCheckoutCustomerPhone('');
     setCheckoutPaymentMethod('Cash');
@@ -144,7 +156,17 @@ export default function DashboardTab({
       setCheckoutError('Quantity must be at least 1');
       return;
     }
-    if (checkoutQty > checkoutItem.availableQty) {
+    if (checkoutItem.isPrintout) {
+      if (checkoutDeductItno) {
+        const targetItem = items.find((it) => it.itno === checkoutDeductItno);
+        if (targetItem && checkoutQty > targetItem.availableQty) {
+          setCheckoutError(
+            `Cannot deduct ${checkoutQty} from ${targetItem.itno} (${targetItem.itemName}). Only ${targetItem.availableQty} available!`
+          );
+          return;
+        }
+      }
+    } else if (checkoutQty > checkoutItem.availableQty) {
       setCheckoutError(`Cannot checkout ${checkoutQty}. Only ${checkoutItem.availableQty} units available!`);
       return;
     }
@@ -168,6 +190,7 @@ export default function DashboardTab({
               qty: checkoutQty,
               actualPrice: checkoutItem.actualPrice || checkoutItem.unitPrice,
               unitPrice: checkoutItem.unitPrice,
+              deductFromItno: checkoutItem.isPrintout && checkoutDeductItno ? checkoutDeductItno : undefined,
             },
           ],
           customerName: checkoutCustomerName,
@@ -359,7 +382,7 @@ export default function DashboardTab({
             Rs. {totalStockValue.toLocaleString('en-US', { minimumFractionDigits: 2 })}
           </p>
           <p className="text-[11px] text-slate-400 mt-2">
-            Across {items.length} item types ({totalStockCount} units)
+            Across {physicalItems.length} stock items ({totalStockCount} units) &bull; {printoutItemsCount} printout services
           </p>
         </div>
 
@@ -448,10 +471,15 @@ export default function DashboardTab({
                       <td className="py-3 px-3 font-medium text-white max-w-xs">
                         <div className="space-y-0.5">
                           {r.items?.map((it: any, i: number) => (
-                            <div key={i} className="flex items-center gap-1.5">
+                            <div key={i} className="flex flex-wrap items-center gap-1.5">
                               <span className="font-mono text-rose-400 font-bold">-{it.qty}</span>
                               <span className="text-slate-200">{it.itemName}</span>
                               <span className="text-[10px] text-slate-500">(@ Rs. {it.unitPrice})</span>
+                              {it.deductFromItno && (
+                                <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-fuchsia-500/15 text-fuchsia-300 border border-fuchsia-500/30">
+                                  from {it.deductFromItno}
+                                </span>
+                              )}
                             </div>
                           ))}
                         </div>
@@ -477,13 +505,13 @@ export default function DashboardTab({
           </div>
         </div>
 
-        {/* Right Column: Live Stock with ACTUAL PRICE (Strikethrough) & DISCOUNT PRICE */}
+        {/* Right Column: Live Stock & Separate Printout Prices */}
         <div className="lg:col-span-5 bg-slate-900/80 border border-slate-800 rounded-3xl p-5 sm:p-6 shadow-xl space-y-4">
           <div className="flex items-center justify-between pb-3 border-b border-slate-800">
             <div>
               <h3 className="text-base font-bold text-white flex items-center gap-2">
                 <Tag className="w-4 h-4 text-cyan-400" />
-                <span>Live Stock & Prices</span>
+                <span>Live Stock &amp; Printout Prices</span>
               </h3>
               <p className="text-[11px] text-slate-400">
                 Strikethrough <span className="line-through text-slate-500 font-semibold">Actual Price</span> vs <span className="text-emerald-400 font-bold">Discount Price</span>
@@ -495,6 +523,38 @@ export default function DashboardTab({
             >
               <span>Manage</span>
               <ArrowRight className="w-3 h-3" />
+            </button>
+          </div>
+
+          {/* Sub-tab Switcher: All (Split) | Stock | Printout */}
+          <div className="grid grid-cols-3 gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800 text-[11px] font-bold">
+            <button
+              type="button"
+              onClick={() => setRightListTab('all')}
+              className={`py-1.5 rounded-lg transition ${
+                rightListTab === 'all' ? 'bg-sky-600 text-white shadow' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              All ({filteredAllItems.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setRightListTab('stock')}
+              className={`py-1.5 rounded-lg transition ${
+                rightListTab === 'stock' ? 'bg-sky-600 text-white shadow' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              Stock ({filteredStockItems.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setRightListTab('printout')}
+              className={`py-1.5 rounded-lg transition flex items-center justify-center gap-1 ${
+                rightListTab === 'printout' ? 'bg-fuchsia-600 text-white shadow' : 'text-fuchsia-300/80 hover:text-white'
+              }`}
+            >
+              <Printer className="w-3 h-3" />
+              <span>Printout ({filteredPrintoutItems.length})</span>
             </button>
           </div>
 
@@ -510,90 +570,162 @@ export default function DashboardTab({
             />
           </div>
 
-          {/* Scrollable list of items with Dual Pricing */}
-          <div className="max-h-[460px] overflow-y-auto space-y-2 pr-1 divide-y divide-slate-800/40">
-            {filteredStockItems.length === 0 ? (
-              <p className="text-center py-6 text-xs text-slate-500">
-                No matching items found.
-              </p>
-            ) : (
-              filteredStockItems.map((item) => {
-                const isOutOfStock = item.availableQty <= 0;
+          {/* Scrollable Split List */}
+          <div className="max-h-[460px] overflow-y-auto space-y-4 pr-1">
+            {/* SEPARATE PRINTOUT PRICES SECTION */}
+            {(rightListTab === 'all' || rightListTab === 'printout') && filteredPrintoutItems.length > 0 && (
+              <div className="rounded-2xl bg-fuchsia-950/20 border border-fuchsia-500/30 p-3 space-y-2">
+                <div className="flex items-center justify-between pb-1.5 border-b border-fuchsia-500/20">
+                  <span className="text-[11px] font-black uppercase tracking-wider text-fuchsia-300 flex items-center gap-1.5">
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>Printout Prices ({filteredPrintoutItems.length})</span>
+                  </span>
+                  <span className="text-[10px] text-fuchsia-300/70">Select stock ITNO at OUT</span>
+                </div>
+                <div className="divide-y divide-fuchsia-500/15">
+                  {filteredPrintoutItems.map((item) => {
+                    const actualPrice =
+                      item.actualPrice && item.actualPrice > item.unitPrice
+                        ? item.actualPrice
+                        : Math.round(item.unitPrice * 1.18);
+                    const discountPrice = item.unitPrice;
+                    const savings = actualPrice - discountPrice;
 
-                // Calculate Actual Price (Original / Retail) and Discount Price
-                const actualPrice =
-                  item.actualPrice && item.actualPrice > item.unitPrice
-                    ? item.actualPrice
-                    : Math.round(item.unitPrice * 1.18);
-                const discountPrice = item.unitPrice;
-                const savings = actualPrice - discountPrice;
-
-                return (
-                  <div
-                    key={item._id}
-                    className="pt-2.5 pb-2 flex items-center justify-between gap-3 text-xs"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-mono text-[10px] px-1.5 py-0.2 rounded bg-sky-950/80 text-cyan-300 border border-sky-800/50">
-                          {item.itno}
-                        </span>
-                        <p className="font-semibold text-white truncate text-xs">{item.itemName}</p>
-                      </div>
-
-                      {/* Actual Price (with line-through) + Discounted Selling Price */}
-                      <div className="flex items-center gap-2 mt-1">
-                        {/* Actual Price with Strikethrough */}
-                        <span
-                          className="line-through text-slate-400 font-mono text-[11px] font-medium decoration-rose-500/80 decoration-2"
-                          title="Original / Regular Actual Price"
-                        >
-                          Rs. {Number(actualPrice).toFixed(2)}
-                        </span>
-
-                        {/* Discounted / Selling Price */}
-                        <span
-                          className="text-emerald-400 font-black font-mono text-xs sm:text-sm"
-                          title="Discount / Offer Price"
-                        >
-                          Rs. {Number(discountPrice).toFixed(2)}
-                        </span>
-
-                        {/* Savings Tag */}
-                        {savings > 0 && (
-                          <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-pink-500/15 text-pink-300 border border-pink-500/30">
-                            Save Rs. {savings.toFixed(0)}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2 shrink-0">
-                      <div className="text-right">
-                        <span
-                          className={`inline-block px-2 py-0.5 rounded-md font-mono font-bold text-[11px] ${
-                            isOutOfStock
-                              ? 'bg-rose-500/20 text-rose-300'
-                              : 'bg-emerald-500/20 text-emerald-300'
-                          }`}
-                        >
-                          {item.availableQty} left
-                        </span>
-                      </div>
-
-                      {/* DIRECT CHECKOUT BUTTON RIGHT FROM DASHBOARD */}
-                      <button
-                        onClick={() => handleOpenDirectCheckout(item)}
-                        disabled={isOutOfStock}
-                        className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-sky-600 to-cyan-600 hover:from-sky-500 hover:to-cyan-500 disabled:opacity-30 text-white font-bold text-xs shadow-md shadow-sky-600/30 transition-all hover:scale-105"
-                        title="Check out directly from Dashboard"
+                    return (
+                      <div
+                        key={item._id}
+                        className="py-2 flex items-center justify-between gap-2 text-xs"
                       >
-                        OUT
-                      </button>
-                    </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-mono text-[10px] px-1.5 py-0.2 rounded bg-fuchsia-950 text-fuchsia-300 border border-fuchsia-700/60">
+                              {item.itno}
+                            </span>
+                            <p className="font-semibold text-white truncate text-xs">{item.itemName}</p>
+                          </div>
+                          <div className="flex items-center gap-2 mt-1">
+                            <span className="line-through text-slate-400 font-mono text-[11px] font-medium decoration-rose-500/80 decoration-2">
+                              Rs. {Number(actualPrice).toFixed(2)}
+                            </span>
+                            <span className="text-emerald-400 font-black font-mono text-xs sm:text-sm">
+                              Rs. {Number(discountPrice).toFixed(2)}
+                            </span>
+                            {savings > 0 && (
+                              <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-pink-500/15 text-pink-300 border border-pink-500/30">
+                                Save Rs. {savings.toFixed(0)}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="px-2 py-0.5 rounded-md font-mono font-bold text-[10px] bg-fuchsia-500/20 text-fuchsia-300 border border-fuchsia-500/30">
+                            PRINTOUT
+                          </span>
+                          <button
+                            onClick={() => handleOpenDirectCheckout(item)}
+                            className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-fuchsia-600 to-purple-600 hover:from-fuchsia-500 hover:to-purple-500 text-white font-bold text-xs shadow-md shadow-fuchsia-600/30 transition-all hover:scale-105"
+                            title="Printout OUT (choose stock item to deduct)"
+                          >
+                            OUT
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* REGULAR STOCK ITEMS SECTION */}
+            {(rightListTab === 'all' || rightListTab === 'stock') && (
+              <div className="space-y-2 divide-y divide-slate-800/40">
+                {rightListTab === 'all' && filteredStockItems.length > 0 && (
+                  <div className="flex items-center justify-between pb-1">
+                    <span className="text-[11px] font-black uppercase tracking-wider text-sky-400 flex items-center gap-1.5">
+                      <Package className="w-3.5 h-3.5" />
+                      <span>Stock Items ({filteredStockItems.length})</span>
+                    </span>
                   </div>
-                );
-              })
+                )}
+                {filteredStockItems.length === 0 ? (
+                  <p className="text-center py-6 text-xs text-slate-500">
+                    No matching items found.
+                  </p>
+                ) : (
+                  filteredStockItems.map((item) => {
+                    const isOutOfStock = item.availableQty <= 0;
+
+                    const actualPrice =
+                      item.actualPrice && item.actualPrice > item.unitPrice
+                        ? item.actualPrice
+                        : Math.round(item.unitPrice * 1.18);
+                    const discountPrice = item.unitPrice;
+                    const savings = actualPrice - discountPrice;
+
+                    return (
+                      <div
+                        key={item._id}
+                        className="pt-2.5 pb-2 flex items-center justify-between gap-3 text-xs"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-mono text-[10px] px-1.5 py-0.2 rounded bg-sky-950/80 text-cyan-300 border border-sky-800/50">
+                              {item.itno}
+                            </span>
+                            <p className="font-semibold text-white truncate text-xs">{item.itemName}</p>
+                          </div>
+
+                          <div className="flex items-center gap-2 mt-1">
+                            <span
+                              className="line-through text-slate-400 font-mono text-[11px] font-medium decoration-rose-500/80 decoration-2"
+                              title="Original / Regular Actual Price"
+                            >
+                              Rs. {Number(actualPrice).toFixed(2)}
+                            </span>
+
+                            <span
+                              className="text-emerald-400 font-black font-mono text-xs sm:text-sm"
+                              title="Discount / Offer Price"
+                            >
+                              Rs. {Number(discountPrice).toFixed(2)}
+                            </span>
+
+                            {savings > 0 && (
+                              <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-pink-500/15 text-pink-300 border border-pink-500/30">
+                                Save Rs. {savings.toFixed(0)}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <div className="text-right">
+                            <span
+                              className={`inline-block px-2 py-0.5 rounded-md font-mono font-bold text-[11px] ${
+                                isOutOfStock
+                                  ? 'bg-rose-500/20 text-rose-300'
+                                  : 'bg-emerald-500/20 text-emerald-300'
+                              }`}
+                            >
+                              {item.availableQty} left
+                            </span>
+                          </div>
+
+                          <button
+                            onClick={() => handleOpenDirectCheckout(item)}
+                            disabled={isOutOfStock}
+                            className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-sky-600 to-cyan-600 hover:from-sky-500 hover:to-cyan-500 disabled:opacity-30 text-white font-bold text-xs shadow-md shadow-sky-600/30 transition-all hover:scale-105"
+                            title="Check out directly from Dashboard"
+                          >
+                            OUT
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
             )}
           </div>
         </div>
@@ -632,9 +764,15 @@ export default function DashboardTab({
                     </span>
                     <h4 className="font-bold text-sm text-white">{checkoutItem.itemName}</h4>
                   </div>
-                  <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                    {checkoutItem.availableQty} Available
-                  </span>
+                  {checkoutItem.isPrintout ? (
+                    <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-fuchsia-500/20 text-fuchsia-300 border border-fuchsia-500/30">
+                      PRINTOUT SERVICE
+                    </span>
+                  ) : (
+                    <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                      {checkoutItem.availableQty} Available
+                    </span>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-2 mt-2 pt-2 border-t border-slate-800/80 font-mono">
@@ -646,6 +784,20 @@ export default function DashboardTab({
                   </span>
                 </div>
               </div>
+
+              {/* Searchable Stock Deduction Item Selector for Printout items */}
+              {checkoutItem.isPrintout && (
+                <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/30">
+                  <StockDeductPicker
+                    items={items}
+                    value={checkoutDeductItno}
+                    onChange={(itno) => setCheckoutDeductItno(itno)}
+                    requiredQty={checkoutQty}
+                    label="Deduct Stock From Item (ITNO)"
+                    placeholder="Type code or name (e.g. 032 - A4 Paper Rim)..."
+                  />
+                </div>
+              )}
 
               {/* Date & Out QTY */}
               <div className="grid grid-cols-2 gap-3">
@@ -669,7 +821,7 @@ export default function DashboardTab({
                   <input
                     type="number"
                     min="1"
-                    max={checkoutItem.availableQty}
+                    max={checkoutItem.isPrintout ? undefined : checkoutItem.availableQty}
                     value={checkoutQty}
                     onChange={(e) => setCheckoutQty(Math.max(1, Number(e.target.value)))}
                     required

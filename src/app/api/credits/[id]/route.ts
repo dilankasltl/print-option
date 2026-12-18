@@ -104,10 +104,19 @@ export async function DELETE(
     // Restore stock if this loan entry deducted items (and remove linked StockOut if created by Loan Book)
     if (record.stockDeducted && Array.isArray(record.items) && record.items.length > 0) {
       for (const item of record.items) {
-        await Item.updateOne(
-          { itno: item.itno },
-          { $inc: { availableQty: item.qty } }
-        );
+        if (item.isPrintout) {
+          if (item.deductFromItno) {
+            await Item.updateOne(
+              { itno: item.deductFromItno },
+              { $inc: { availableQty: item.qty } }
+            );
+          }
+        } else {
+          await Item.updateOne(
+            { itno: item.itno },
+            { $inc: { availableQty: item.qty } }
+          );
+        }
       }
       if (record.stockOutId) {
         await StockOut.findByIdAndDelete(record.stockOutId);

@@ -139,7 +139,15 @@ export async function POST(req: NextRequest) {
     let finalInvoiceNo = invoiceNo ? String(invoiceNo).trim() : undefined;
     let createdStockOutId: any = undefined;
     let stockWasDeducted = false;
-    const creditItems: Array<{ itno: string; itemName: string; qty: number; unitPrice: number }> = [];
+    const creditItems: Array<{
+      itno: string;
+      itemName: string;
+      qty: number;
+      unitPrice: number;
+      isPrintout?: boolean;
+      deductFromItno?: string;
+    }> = [];
+    const stockDeductionTotals: Record<string, number> = {};
 
     // Automatically deduct stock when stock items are selected on Loan entry
     if (deductStock !== false && Array.isArray(selectedItems) && selectedItems.length > 0) {
@@ -157,13 +165,43 @@ export async function POST(req: NextRequest) {
             { status: 400 }
           );
         }
-        if (dbItem.availableQty < qty) {
-          return NextResponse.json(
-            {
-              error: `Insufficient stock for "${dbItem.itemName}" (${cleanItno}). Available: ${dbItem.availableQty}, Requested: ${qty}`,
-            },
-            { status: 400 }
-          );
+
+        const isPrintout = Boolean(dbItem.isPrintout);
+        const cleanDeductItno = reqItem.deductFromItno
+          ? String(reqItem.deductFromItno).trim().toUpperCase()
+          : '';
+
+        if (isPrintout) {
+          if (cleanDeductItno) {
+            const deductDbItem = await Item.findOne({ itno: cleanDeductItno });
+            if (!deductDbItem) {
+              return NextResponse.json(
+                { error: `Linked stock item "${cleanDeductItno}" not found` },
+                { status: 400 }
+              );
+            }
+            const pendingTarget = (stockDeductionTotals[cleanDeductItno] || 0) + qty;
+            if (deductDbItem.availableQty < pendingTarget) {
+              return NextResponse.json(
+                {
+                  error: `Insufficient stock for "${deductDbItem.itemName}" (${cleanDeductItno}). Available: ${deductDbItem.availableQty}, Requested: ${pendingTarget}`,
+                },
+                { status: 400 }
+              );
+            }
+            stockDeductionTotals[cleanDeductItno] = pendingTarget;
+          }
+        } else {
+          const pendingItem = (stockDeductionTotals[cleanItno] || 0) + qty;
+          if (dbItem.availableQty < pendingItem) {
+            return NextResponse.json(
+              {
+                error: `Insufficient stock for "${dbItem.itemName}" (${cleanItno}). Available: ${dbItem.availableQty}, Requested: ${pendingItem}`,
+              },
+              { status: 400 }
+            );
+          }
+          stockDeductionTotals[cleanItno] = pendingItem;
         }
 
         const unitPrice =
@@ -177,6 +215,8 @@ export async function POST(req: NextRequest) {
           itemName: dbItem.itemName,
           qty,
           unitPrice,
+          isPrintout,
+          deductFromItno: isPrintout && cleanDeductItno ? cleanDeductItno : undefined,
         });
 
         processedStockOutItems.push({
@@ -187,6 +227,8 @@ export async function POST(req: NextRequest) {
           actualPrice: dbItem.actualPrice || dbItem.unitPrice,
           unitPrice,
           total: lineTotal,
+          isPrintout,
+          deductFromItno: isPrintout && cleanDeductItno ? cleanDeductItno : undefined,
         });
 
         calcTotalQty += qty;
@@ -194,13 +236,15 @@ export async function POST(req: NextRequest) {
       }
 
       // Atomically decrement stock quantities
-      for (const reqItem of creditItems) {
-        await Item.updateOne(
-          { itno: reqItem.itno },
-          { $inc: { availableQty: -reqItem.qty } }
-        );
+      for (const [targetItno, deductQty] of Object.entries(stockDeductionTotals)) {
+        if (deductQty > 0) {
+          await Item.updateOne(
+            { itno: targetItno },
+            { $inc: { availableQty: -deductQty } }
+          );
+          stockWasDeducted = true;
+        }
       }
-      stockWasDeducted = true;
 
       // Record matching StockOut transaction for sales/out logs
       const [y, m, d] = finalDateString.split('-').map(Number);

@@ -8,6 +8,8 @@ export interface IStockOutItem {
   actualPrice?: number;
   unitPrice: number;
   total: number;
+  isPrintout?: boolean;
+  deductFromItno?: string;
 }
 
 export interface IStockOut extends Document {
@@ -64,6 +66,15 @@ const StockOutItemSchema = new Schema<IStockOutItem>(
       type: Number,
       required: true,
       default: 0,
+    },
+    isPrintout: {
+      type: Boolean,
+      default: false,
+    },
+    deductFromItno: {
+      type: String,
+      trim: true,
+      uppercase: true,
     },
   },
   { _id: false }

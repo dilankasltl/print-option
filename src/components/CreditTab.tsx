@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import StockDeductPicker from '@/components/StockDeductPicker';
 import {
   BookOpen,
   Plus,
@@ -33,6 +34,7 @@ interface StockItemOption {
   actualPrice?: number;
   unitPrice: number;
   reason?: string;
+  isPrintout?: boolean;
 }
 
 interface SelectedLoanItem {
@@ -41,6 +43,8 @@ interface SelectedLoanItem {
   qty: number;
   unitPrice: number;
   availableQty: number;
+  isPrintout?: boolean;
+  deductFromItno?: string;
 }
 
 interface CreditPayment {
@@ -177,7 +181,11 @@ export default function CreditTab({
     setSelectedLoanItems(updatedItems);
     if (updatedItems.length > 0) {
       const desc = updatedItems
-        .map((it) => `${it.itno} - ${it.itemName} (x${it.qty})`)
+        .map((it) =>
+          it.deductFromItno
+            ? `${it.itno} - ${it.itemName} (x${it.qty}, from ${it.deductFromItno})`
+            : `${it.itno} - ${it.itemName} (x${it.qty})`
+        )
         .join(', ');
       const total = updatedItems.reduce(
         (sum, it) => sum + (Number(it.qty) || 1) * (Number(it.unitPrice) || 0),
@@ -209,6 +217,8 @@ export default function CreditTab({
           qty: 1,
           unitPrice: Number(stockItem.unitPrice) || 0,
           availableQty: Number(stockItem.availableQty) || 0,
+          isPrintout: Boolean(stockItem.isPrintout),
+          deductFromItno: '',
         },
       ];
     }
@@ -216,6 +226,13 @@ export default function CreditTab({
     syncFormWithSelectedItems(updated);
     setLoanItemSearch('');
     setIsLoanItemDropdownOpen(false);
+  };
+
+  const handleUpdateSelectedDeductFrom = (index: number, deductFromItno: string) => {
+    const updated = selectedLoanItems.map((it, idx) =>
+      idx === index ? { ...it, deductFromItno } : it
+    );
+    syncFormWithSelectedItems(updated);
   };
 
   const handleUpdateSelectedQty = (index: number, newQty: number) => {
@@ -312,12 +329,23 @@ export default function CreditTab({
     }
 
     if (deductStockOnLoan && selectedLoanItems.length > 0) {
-      const insufficient = selectedLoanItems.find((it) => it.qty > it.availableQty);
-      if (insufficient) {
-        setAddError(
-          `Insufficient stock for "${insufficient.itemName}" (${insufficient.itno}). Available: ${insufficient.availableQty}, Requested: ${insufficient.qty}.`
-        );
-        return;
+      for (const it of selectedLoanItems) {
+        if (it.isPrintout) {
+          if (it.deductFromItno) {
+            const target = items.find((s) => s.itno === it.deductFromItno);
+            if (target && it.qty > target.availableQty) {
+              setAddError(
+                `Insufficient stock in ${target.itno} (${target.itemName}) for "${it.itemName}". Available: ${target.availableQty}, Requested: ${it.qty}.`
+              );
+              return;
+            }
+          }
+        } else if (it.qty > it.availableQty) {
+          setAddError(
+            `Insufficient stock for "${it.itemName}" (${it.itno}). Available: ${it.availableQty}, Requested: ${it.qty}.`
+          );
+          return;
+        }
       }
     }
 
@@ -335,6 +363,8 @@ export default function CreditTab({
             itemName: it.itemName,
             qty: it.qty,
             unitPrice: it.unitPrice,
+            isPrintout: it.isPrintout,
+            deductFromItno: it.isPrintout && it.deductFromItno ? it.deductFromItno : undefined,
           })),
           deductStock: deductStockOnLoan && selectedLoanItems.length > 0,
         }),
@@ -1073,15 +1103,21 @@ export default function CreditTab({
                             </span>
                           </div>
                           <div className="flex items-center gap-2.5 shrink-0 font-mono">
-                            <span
-                              className={`text-[10px] px-1.5 py-0.5 rounded ${
-                                it.availableQty <= 0
-                                  ? 'bg-rose-500/20 text-rose-300'
-                                  : 'bg-slate-800 text-slate-300'
-                              }`}
-                            >
-                              Qty: {it.availableQty}
-                            </span>
+                            {it.isPrintout ? (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-fuchsia-500/20 text-fuchsia-300 font-bold">
+                                PRINTOUT
+                              </span>
+                            ) : (
+                              <span
+                                className={`text-[10px] px-1.5 py-0.5 rounded ${
+                                  it.availableQty <= 0
+                                    ? 'bg-rose-500/20 text-rose-300'
+                                    : 'bg-slate-800 text-slate-300'
+                                }`}
+                              >
+                                Qty: {it.availableQty}
+                              </span>
+                            )}
                             <span className="font-bold text-emerald-400">
                               Rs. {Number(it.unitPrice).toFixed(2)}
                             </span>
@@ -1107,50 +1143,72 @@ export default function CreditTab({
                         Clear all
                       </button>
                     </div>
-                    <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
+                    <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
                       {selectedLoanItems.map((it, idx) => (
                         <div
                           key={it.itno}
-                          className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 p-2 rounded-xl bg-slate-900 border border-slate-800 text-[11px]"
+                          className="p-2 rounded-xl bg-slate-900 border border-slate-800 text-[11px] space-y-2"
                         >
-                          <div className="min-w-0 flex-1">
-                            <p className="font-semibold text-white truncate">
-                              <span className="font-mono text-cyan-400 mr-1.5">{it.itno}</span>
-                              {it.itemName}
-                            </p>
+                          <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2">
+                            <div className="min-w-0 flex-1">
+                              <p className="font-semibold text-white truncate">
+                                <span
+                                  className={`font-mono mr-1.5 ${
+                                    it.isPrintout ? 'text-fuchsia-400' : 'text-cyan-400'
+                                  }`}
+                                >
+                                  {it.itno}
+                                </span>
+                                {it.itemName}
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0 font-mono">
+                              <input
+                                type="number"
+                                min="1"
+                                value={it.qty}
+                                onChange={(e) =>
+                                  handleUpdateSelectedQty(idx, Number(e.target.value))
+                                }
+                                className="w-12 px-1.5 py-1 rounded bg-slate-950 border border-slate-700 text-center text-white font-bold"
+                                title="Quantity"
+                              />
+                              <span className="text-slate-500">&times;</span>
+                              <input
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                value={it.unitPrice}
+                                onChange={(e) =>
+                                  handleUpdateSelectedPrice(idx, Number(e.target.value))
+                                }
+                                className="w-20 px-1.5 py-1 rounded bg-slate-950 border border-slate-700 text-right text-emerald-400 font-bold"
+                                title="Unit Price (LKR)"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveSelectedItem(idx)}
+                                className="p-1 rounded text-rose-400 hover:bg-rose-500/20"
+                                title="Remove item"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                           </div>
-                          <div className="flex items-center gap-1.5 shrink-0 font-mono">
-                            <input
-                              type="number"
-                              min="1"
-                              value={it.qty}
-                              onChange={(e) =>
-                                handleUpdateSelectedQty(idx, Number(e.target.value))
+
+                          {it.isPrintout && (
+                            <StockDeductPicker
+                              compact
+                              items={items}
+                              value={it.deductFromItno || ''}
+                              onChange={(deductItno) =>
+                                handleUpdateSelectedDeductFrom(idx, deductItno)
                               }
-                              className="w-12 px-1.5 py-1 rounded bg-slate-950 border border-slate-700 text-center text-white font-bold"
-                              title="Quantity"
+                              requiredQty={it.qty}
+                              label="Deduct Stock From (ITNO)"
+                              placeholder="Select stock item (e.g. 032)..."
                             />
-                            <span className="text-slate-500">&times;</span>
-                            <input
-                              type="number"
-                              step="0.01"
-                              min="0"
-                              value={it.unitPrice}
-                              onChange={(e) =>
-                                handleUpdateSelectedPrice(idx, Number(e.target.value))
-                              }
-                              className="w-20 px-1.5 py-1 rounded bg-slate-950 border border-slate-700 text-right text-emerald-400 font-bold"
-                              title="Unit Price (LKR)"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveSelectedItem(idx)}
-                              className="p-1 rounded text-rose-400 hover:bg-rose-500/20"
-                              title="Remove item"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
+                          )}
                         </div>
                       ))}
                     </div>

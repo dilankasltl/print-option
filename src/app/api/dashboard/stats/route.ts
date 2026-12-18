@@ -16,24 +16,14 @@ export async function GET(req: NextRequest) {
 
     // 1. Inventory Summary
     const items = await Item.find({}).lean();
-    const totalItemTypes = items.length;
+    const physicalItems = items.filter((item) => !item.isPrintout);
+    const totalItemTypes = physicalItems.length;
     let totalStockQty = 0;
     let totalStockValue = 0;
-    const lowStockItems = [];
 
-    for (const item of items) {
+    for (const item of physicalItems) {
       totalStockQty += item.availableQty || 0;
       totalStockValue += (item.availableQty || 0) * (item.unitPrice || 0);
-      if (item.availableQty <= item.minAlertQty) {
-        lowStockItems.push({
-          _id: item._id,
-          itno: item.itno,
-          itemName: item.itemName,
-          availableQty: item.availableQty,
-          unitPrice: item.unitPrice,
-          minAlertQty: item.minAlertQty,
-        });
-      }
     }
 
     // 2. Query Date Sales Summary
@@ -92,8 +82,6 @@ export async function GET(req: NextRequest) {
           totalItemTypes,
           totalStockQty,
           totalStockValue,
-          lowStockCount: lowStockItems.length,
-          lowStockItems,
         },
         dayStats: {
           date: queryDate,

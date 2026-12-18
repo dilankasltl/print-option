@@ -14,6 +14,7 @@ import {
   Upload,
   RefreshCw,
   Lock,
+  Printer,
 } from 'lucide-react';
 import { generateTemplateBlob, exportItemsToExcel, parseExcelFile } from '@/lib/excel';
 
@@ -26,6 +27,7 @@ interface ItemType {
   unitPrice: number;
   reason: string;
   minAlertQty: number;
+  isPrintout?: boolean;
   updatedAt: string;
 }
 
@@ -47,6 +49,7 @@ export default function InventoryTab({
   onOpenLogin,
 }: InventoryTabProps) {
   const [searchTerm, setSearchTerm] = useState('');
+  const [categoryView, setCategoryView] = useState<'all' | 'stock' | 'printout'>('all');
 
   // Modals state
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -66,6 +69,7 @@ export default function InventoryTab({
     unitPrice: number;
     reason: string;
     minAlertQty: number;
+    isPrintout: boolean;
   }>({
     itno: '',
     itemName: '',
@@ -74,6 +78,7 @@ export default function InventoryTab({
     unitPrice: 0,
     reason: 'Stock In',
     minAlertQty: 5,
+    isPrintout: false,
   });
 
   const [formSubmitting, setFormSubmitting] = useState(false);
@@ -102,6 +107,9 @@ export default function InventoryTab({
       })
     );
 
+  const stockItemsList = filteredItems.filter((it) => !it.isPrintout);
+  const printoutItemsList = filteredItems.filter((it) => it.isPrintout);
+
   // Open Edit Modal
   const handleOpenEdit = (item: ItemType) => {
     setSelectedItem(item);
@@ -111,8 +119,9 @@ export default function InventoryTab({
       availableQty: item.availableQty,
       actualPrice: item.actualPrice || Math.round(item.unitPrice * 1.18),
       unitPrice: item.unitPrice,
-      reason: item.reason || 'Stock In',
+      reason: item.reason || (item.isPrintout ? 'Printout Service' : 'Stock In'),
       minAlertQty: item.minAlertQty || 5,
+      isPrintout: Boolean(item.isPrintout),
     });
     setFormError('');
     setIsEditModalOpen(true);
@@ -136,7 +145,7 @@ export default function InventoryTab({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ...formData,
-          availableQty: Math.max(0, Number(formData.availableQty) || 0),
+          availableQty: formData.isPrintout ? 0 : Math.max(0, Number(formData.availableQty) || 0),
         }),
       });
 
@@ -152,6 +161,7 @@ export default function InventoryTab({
         unitPrice: 0,
         reason: 'Stock In',
         minAlertQty: 5,
+        isPrintout: false,
       });
       onRefresh();
     } catch (err: any) {
@@ -175,7 +185,7 @@ export default function InventoryTab({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ...formData,
-          availableQty: Math.max(0, Number(formData.availableQty) || 0),
+          availableQty: formData.isPrintout ? 0 : Math.max(0, Number(formData.availableQty) || 0),
         }),
       });
 
@@ -296,6 +306,7 @@ export default function InventoryTab({
                     unitPrice: 0,
                     reason: 'Stock In',
                     minAlertQty: 5,
+                    isPrintout: false,
                   });
                   setFormError('');
                   setIsAddModalOpen(true);
@@ -349,8 +360,8 @@ export default function InventoryTab({
       </div>
 
       {/* Filter and Search Bar */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-slate-900/40 p-3 rounded-2xl border border-slate-800">
-        <div className="relative w-full sm:w-80">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-slate-900/40 p-3 rounded-2xl border border-slate-800">
+        <div className="relative w-full lg:w-80">
           <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500" />
           <input
             type="text"
@@ -361,137 +372,283 @@ export default function InventoryTab({
           />
         </div>
 
-        <div className="flex items-center gap-3 w-full sm:w-auto justify-end">
+        <div className="flex flex-wrap items-center justify-between lg:justify-end gap-3 w-full lg:w-auto">
+          {/* Category View Switcher */}
+          <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
+            <button
+              type="button"
+              onClick={() => setCategoryView('all')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                categoryView === 'all'
+                  ? 'bg-sky-600 text-white shadow'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              All ({filteredItems.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setCategoryView('stock')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 ${
+                categoryView === 'stock'
+                  ? 'bg-sky-600 text-white shadow'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <Package className="w-3.5 h-3.5" />
+              <span>Stock ({stockItemsList.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setCategoryView('printout')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 ${
+                categoryView === 'printout'
+                  ? 'bg-fuchsia-600 text-white shadow'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>Printout ({printoutItemsList.length})</span>
+            </button>
+          </div>
+
           <span className="text-xs text-slate-400 font-mono">
             Total: <strong className="text-sky-400">{filteredItems.length}</strong> items
           </span>
         </div>
       </div>
 
-      {/* Inventory Table */}
-      <div className="bg-slate-900/80 border border-slate-800 rounded-3xl overflow-hidden shadow-xl">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="bg-slate-950/80 text-slate-400 text-xs uppercase font-mono tracking-wider border-b border-slate-800">
-              <tr>
-                <th className="py-4 px-4 sm:px-6">ITNO</th>
-                <th className="py-4 px-4 sm:px-6">Item Name</th>
-                <th className="py-4 px-4 sm:px-6 text-center">Available Qty</th>
-                <th className="py-4 px-4 sm:px-6 text-right">Actual / Discount Price</th>
-                <th className="py-4 px-4 sm:px-6 text-right hidden md:table-cell">Total Value</th>
-                <th className="py-4 px-4 sm:px-6 hidden lg:table-cell">Reason / Notes</th>
-                <th className="py-4 px-4 sm:px-6 text-center">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800/80">
-              {loading && items.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="text-center py-12 text-slate-400">
-                    <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-sky-400" />
-                    <span>Loading inventory stock...</span>
-                  </td>
-                </tr>
-              ) : filteredItems.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="text-center py-12 text-slate-400">
-                    <Package className="w-8 h-8 mx-auto mb-2 text-slate-600" />
-                    <p className="font-semibold text-slate-300">No items found</p>
-                    <p className="text-xs text-slate-500 mt-1">
-                      Add items manually or upload an Excel sheet.
-                    </p>
-                  </td>
-                </tr>
-              ) : (
-                filteredItems.map((item) => {
-                  const isOutOfStock = item.availableQty <= 0;
+      {/* SECTION 1: SEPARATE PRINTOUT PRICES & SERVICES */}
+      {(categoryView === 'all' || categoryView === 'printout') && printoutItemsList.length > 0 && (
+        <div className="bg-gradient-to-br from-slate-900/90 via-slate-900/80 to-fuchsia-950/20 border border-fuchsia-500/30 rounded-3xl overflow-hidden shadow-xl">
+          <div className="px-5 py-4 bg-slate-950/60 border-b border-fuchsia-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-fuchsia-500/15 border border-fuchsia-500/30 flex items-center justify-center text-fuchsia-400">
+                <Printer className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-black text-white flex items-center gap-2">
+                  <span>Printout Prices &amp; Services</span>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-fuchsia-500/20 text-fuchsia-300 border border-fuchsia-500/30">
+                    {printoutItemsList.length} Services
+                  </span>
+                </h3>
+                <p className="text-[11px] text-slate-400">
+                  No own stock &mdash; select linked paper/stock ITNO (e.g. 032) when marking OUT.
+                </p>
+              </div>
+            </div>
+          </div>
 
-                  return (
-                    <tr
-                      key={item._id}
-                      className="hover:bg-slate-800/50 transition-colors group"
-                    >
-                      <td className="py-3.5 px-4 sm:px-6 font-mono font-bold text-sky-400">
-                        {item.itno}
-                      </td>
-                      <td className="py-3.5 px-4 sm:px-6 font-medium text-white">
-                        <div className="flex items-center gap-2">
-                          <span>{item.itemName}</span>
-                          {isOutOfStock && (
-                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/10 text-rose-400 border border-rose-500/30">
-                              Out of Stock
-                            </span>
-                          )}
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-4 sm:px-6 text-center">
-                        <span
-                          className={`inline-block px-3 py-1 rounded-xl font-bold font-mono text-xs ${
-                            isOutOfStock
-                              ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
-                              : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                          }`}
-                        >
-                          {item.availableQty}
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="bg-slate-950/70 text-slate-400 text-xs uppercase font-mono tracking-wider border-b border-slate-800">
+                <tr>
+                  <th className="py-3.5 px-4 sm:px-6">ITNO</th>
+                  <th className="py-3.5 px-4 sm:px-6">Printout Service Name</th>
+                  <th className="py-3.5 px-4 sm:px-6 text-center">Stock Type</th>
+                  <th className="py-3.5 px-4 sm:px-6 text-right">Actual / Discount Price</th>
+                  <th className="py-3.5 px-4 sm:px-6 hidden lg:table-cell">Notes</th>
+                  <th className="py-3.5 px-4 sm:px-6 text-center">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/70">
+                {printoutItemsList.map((item) => (
+                  <tr key={item._id} className="hover:bg-fuchsia-500/5 transition-colors group">
+                    <td className="py-3.5 px-4 sm:px-6 font-mono font-bold text-fuchsia-400">
+                      {item.itno}
+                    </td>
+                    <td className="py-3.5 px-4 sm:px-6 font-medium text-white">
+                      {item.itemName}
+                    </td>
+                    <td className="py-3.5 px-4 sm:px-6 text-center">
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl font-bold text-[11px] bg-fuchsia-500/15 text-fuchsia-300 border border-fuchsia-500/30">
+                        <Printer className="w-3 h-3" />
+                        <span>PRINTOUT</span>
+                      </span>
+                    </td>
+                    <td className="py-3.5 px-4 sm:px-6 text-right font-mono">
+                      <div className="flex flex-col items-end">
+                        <span className="line-through text-slate-500 text-xs font-normal">
+                          Rs. {Number(item.actualPrice || Math.round(item.unitPrice * 1.18)).toLocaleString('en-US', { minimumFractionDigits: 2 })}
                         </span>
-                      </td>
-                      <td className="py-3.5 px-4 sm:px-6 text-right font-mono">
-                        <div className="flex flex-col items-end">
-                          <span className="line-through text-slate-500 text-xs font-normal">
-                            Rs. {Number(item.actualPrice || Math.round(item.unitPrice * 1.18)).toLocaleString('en-US', { minimumFractionDigits: 2 })}
-                          </span>
-                          <span className="font-bold text-emerald-400 text-sm">
-                            Rs. {Number(item.unitPrice).toLocaleString('en-US', { minimumFractionDigits: 2 })}
-                          </span>
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-4 sm:px-6 text-right font-mono text-slate-400 hidden md:table-cell">
-                        Rs. {(item.availableQty * item.unitPrice).toLocaleString('en-US', { minimumFractionDigits: 2 })}
-                      </td>
-                      <td className="py-3.5 px-4 sm:px-6 text-slate-400 text-xs hidden lg:table-cell max-w-xs truncate">
-                        {item.reason || 'Stock In'}
-                      </td>
-                      <td className="py-3.5 px-4 sm:px-6 text-center">
-                        <div className="flex items-center justify-center gap-1.5">
-                          {/* Quick Out Button */}
-                          <button
-                            onClick={() => onQuickOut(item)}
-                            disabled={isOutOfStock}
-                            className="px-2.5 py-1.5 rounded-lg bg-sky-600/20 hover:bg-sky-600/40 text-sky-300 border border-sky-500/30 text-xs font-semibold flex items-center gap-1 disabled:opacity-40 transition-all"
-                            title="Mark Stock Out"
-                          >
-                            <span>OUT</span>
-                          </button>
+                        <span className="font-bold text-emerald-400 text-sm">
+                          Rs. {Number(item.unitPrice).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="py-3.5 px-4 sm:px-6 text-slate-400 text-xs hidden lg:table-cell max-w-xs truncate">
+                      {item.reason || 'Printout Service'}
+                    </td>
+                    <td className="py-3.5 px-4 sm:px-6 text-center">
+                      <div className="flex items-center justify-center gap-1.5">
+                        <button
+                          onClick={() => onQuickOut(item)}
+                          className="px-2.5 py-1.5 rounded-lg bg-fuchsia-600/25 hover:bg-fuchsia-600/45 text-fuchsia-200 border border-fuchsia-500/40 text-xs font-semibold flex items-center gap-1 transition-all"
+                          title="Mark Printout OUT (choose stock item to deduct)"
+                        >
+                          <span>OUT</span>
+                        </button>
 
-                          {/* Edit & Delete Items only visible when Admin is logged in */}
-                          {isAdmin && (
-                            <>
-                              <button
-                                onClick={() => handleOpenEdit(item)}
-                                className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition"
-                                title="Edit Item"
-                              >
-                                <Edit2 className="w-3.5 h-3.5" />
-                              </button>
+                        {isAdmin && (
+                          <>
+                            <button
+                              onClick={() => handleOpenEdit(item)}
+                              className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition"
+                              title="Edit Printout Item"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
 
-                              <button
-                                onClick={() => handleOpenDelete(item)}
-                                className="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 transition"
-                                title="Delete Item"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
+                            <button
+                              onClick={() => handleOpenDelete(item)}
+                              className="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 transition"
+                              title="Delete Item"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
+      )}
+
+      {/* SECTION 2: REGULAR INVENTORY STOCK TABLE */}
+      {(categoryView === 'all' || categoryView === 'stock') && (
+        <div className="bg-slate-900/80 border border-slate-800 rounded-3xl overflow-hidden shadow-xl">
+          <div className="px-5 py-3.5 bg-slate-950/50 border-b border-slate-800 flex items-center justify-between">
+            <h3 className="text-sm font-bold text-white flex items-center gap-2">
+              <Package className="w-4 h-4 text-sky-400" />
+              <span>Stock Inventory Items ({stockItemsList.length})</span>
+            </h3>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="bg-slate-950/80 text-slate-400 text-xs uppercase font-mono tracking-wider border-b border-slate-800">
+                <tr>
+                  <th className="py-4 px-4 sm:px-6">ITNO</th>
+                  <th className="py-4 px-4 sm:px-6">Item Name</th>
+                  <th className="py-4 px-4 sm:px-6 text-center">Available Qty</th>
+                  <th className="py-4 px-4 sm:px-6 text-right">Actual / Discount Price</th>
+                  <th className="py-4 px-4 sm:px-6 text-right hidden md:table-cell">Total Value</th>
+                  <th className="py-4 px-4 sm:px-6 hidden lg:table-cell">Reason / Notes</th>
+                  <th className="py-4 px-4 sm:px-6 text-center">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/80">
+                {loading && items.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="text-center py-12 text-slate-400">
+                      <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-sky-400" />
+                      <span>Loading inventory stock...</span>
+                    </td>
+                  </tr>
+                ) : stockItemsList.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="text-center py-12 text-slate-400">
+                      <Package className="w-8 h-8 mx-auto mb-2 text-slate-600" />
+                      <p className="font-semibold text-slate-300">No stock items found</p>
+                      <p className="text-xs text-slate-500 mt-1">
+                        Add items manually or upload an Excel sheet.
+                      </p>
+                    </td>
+                  </tr>
+                ) : (
+                  stockItemsList.map((item) => {
+                    const isOutOfStock = item.availableQty <= 0;
+
+                    return (
+                      <tr
+                        key={item._id}
+                        className="hover:bg-slate-800/50 transition-colors group"
+                      >
+                        <td className="py-3.5 px-4 sm:px-6 font-mono font-bold text-sky-400">
+                          {item.itno}
+                        </td>
+                        <td className="py-3.5 px-4 sm:px-6 font-medium text-white">
+                          <div className="flex items-center gap-2">
+                            <span>{item.itemName}</span>
+                            {isOutOfStock && (
+                              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/10 text-rose-400 border border-rose-500/30">
+                                Out of Stock
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-4 sm:px-6 text-center">
+                          <span
+                            className={`inline-block px-3 py-1 rounded-xl font-bold font-mono text-xs ${
+                              isOutOfStock
+                                ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
+                                : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+                            }`}
+                          >
+                            {item.availableQty}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-4 sm:px-6 text-right font-mono">
+                          <div className="flex flex-col items-end">
+                            <span className="line-through text-slate-500 text-xs font-normal">
+                              Rs. {Number(item.actualPrice || Math.round(item.unitPrice * 1.18)).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                            </span>
+                            <span className="font-bold text-emerald-400 text-sm">
+                              Rs. {Number(item.unitPrice).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                            </span>
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-4 sm:px-6 text-right font-mono text-slate-400 hidden md:table-cell">
+                          Rs. {(item.availableQty * item.unitPrice).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                        </td>
+                        <td className="py-3.5 px-4 sm:px-6 text-slate-400 text-xs hidden lg:table-cell max-w-xs truncate">
+                          {item.reason || 'Stock In'}
+                        </td>
+                        <td className="py-3.5 px-4 sm:px-6 text-center">
+                          <div className="flex items-center justify-center gap-1.5">
+                            <button
+                              onClick={() => onQuickOut(item)}
+                              disabled={isOutOfStock}
+                              className="px-2.5 py-1.5 rounded-lg bg-sky-600/20 hover:bg-sky-600/40 text-sky-300 border border-sky-500/30 text-xs font-semibold flex items-center gap-1 disabled:opacity-40 transition-all"
+                              title="Mark Stock Out"
+                            >
+                              <span>OUT</span>
+                            </button>
+
+                            {isAdmin && (
+                              <>
+                                <button
+                                  onClick={() => handleOpenEdit(item)}
+                                  className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition"
+                                  title="Edit Item"
+                                >
+                                  <Edit2 className="w-3.5 h-3.5" />
+                                </button>
+
+                                <button
+                                  onClick={() => handleOpenDelete(item)}
+                                  className="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 transition"
+                                  title="Delete Item"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* MODAL: ADD / EDIT ITEM */}
       {(isAddModalOpen || isEditModalOpen) && (
@@ -523,6 +680,58 @@ export default function InventoryTab({
               onSubmit={isAddModalOpen ? handleAddItem : handleUpdateItem}
               className="mt-5 space-y-4"
             >
+              {/* Option to put item into Printout Section or Stock Inventory */}
+              <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800">
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-2">
+                  Item Section / Category *
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setFormData({
+                        ...formData,
+                        isPrintout: false,
+                        reason: formData.reason === 'Printout Service' ? 'Stock In' : formData.reason,
+                      })
+                    }
+                    className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold border transition ${
+                      !formData.isPrintout
+                        ? 'bg-sky-600/25 border-sky-500 text-sky-300 shadow-sm'
+                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    <Package className="w-4 h-4" />
+                    <span>Stock Item</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setFormData({
+                        ...formData,
+                        isPrintout: true,
+                        availableQty: 0,
+                        reason: formData.reason === 'Stock In' ? 'Printout Service' : formData.reason,
+                      })
+                    }
+                    className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold border transition ${
+                      formData.isPrintout
+                        ? 'bg-fuchsia-600/25 border-fuchsia-500 text-fuchsia-300 shadow-sm'
+                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    <Printer className="w-4 h-4" />
+                    <span>Printout Price</span>
+                  </button>
+                </div>
+                {formData.isPrintout && (
+                  <p className="text-[11px] text-fuchsia-300/80 mt-2">
+                    Listed separately under Printout Prices. No own stock; choose which stock ITNO to deduct from when marking OUT.
+                  </p>
+                )}
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">
@@ -540,20 +749,24 @@ export default function InventoryTab({
 
                 <div>
                   <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">
-                    Available Qty <span className="text-slate-500 font-normal">(Optional)</span>
+                    Available Qty{' '}
+                    <span className="text-slate-500 font-normal">
+                      {formData.isPrintout ? '(No own stock)' : '(Optional)'}
+                    </span>
                   </label>
                   <input
                     type="number"
                     min="0"
-                    placeholder="0 (Optional)"
-                    value={formData.availableQty}
+                    disabled={formData.isPrintout}
+                    placeholder={formData.isPrintout ? 'N/A (Printout)' : '0 (Optional)'}
+                    value={formData.isPrintout ? '' : formData.availableQty}
                     onChange={(e) =>
                       setFormData({
                         ...formData,
                         availableQty: e.target.value === '' ? '' : Number(e.target.value),
                       })
                     }
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono text-sm focus:ring-2 focus:ring-sky-500 focus:outline-none"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono text-sm focus:ring-2 focus:ring-sky-500 focus:outline-none disabled:opacity-40"
                   />
                 </div>
               </div>

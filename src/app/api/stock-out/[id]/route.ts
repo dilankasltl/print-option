@@ -24,12 +24,21 @@ export async function DELETE(
       return NextResponse.json({ error: 'Stock out record not found' }, { status: 404 });
     }
 
-    // Restore quantities back into Item collection
+    // Restore quantities back into Item collection (using deductFromItno for Printout items)
     for (const item of record.items) {
-      await Item.updateOne(
-        { itno: item.itno },
-        { $inc: { availableQty: item.qty } }
-      );
+      if (item.isPrintout) {
+        if (item.deductFromItno) {
+          await Item.updateOne(
+            { itno: item.deductFromItno },
+            { $inc: { availableQty: item.qty } }
+          );
+        }
+      } else {
+        await Item.updateOne(
+          { itno: item.itno },
+          { $inc: { availableQty: item.qty } }
+        );
+      }
     }
 
     // If it was Cash payment, deduct from CashBalance
