@@ -408,7 +408,7 @@ export default function InventoryTab({
               }`}
             >
               <Printer className="w-3.5 h-3.5" />
-              <span>Printout ({printoutItemsList.length})</span>
+              <span>PRINTOUT, PHOTOFRAMES &amp; OTHERS ({printoutItemsList.length})</span>
             </button>
           </div>
 
@@ -427,10 +427,10 @@ export default function InventoryTab({
                 <Printer className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-base font-black text-white flex items-center gap-2">
-                  <span>Printout Prices &amp; Services</span>
+                <h3 className="text-base font-black text-white flex flex-wrap items-center gap-2">
+                  <span>PRINTOUT, PHOTOFRAMES &amp; OTHERS</span>
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-fuchsia-500/20 text-fuchsia-300 border border-fuchsia-500/30">
-                    {printoutItemsList.length} Services
+                    {printoutItemsList.length} Items
                   </span>
                 </h3>
                 <p className="text-[11px] text-slate-400">
@@ -445,8 +445,8 @@ export default function InventoryTab({
               <thead className="bg-slate-950/70 text-slate-400 text-xs uppercase font-mono tracking-wider border-b border-slate-800">
                 <tr>
                   <th className="py-3.5 px-4 sm:px-6">ITNO</th>
-                  <th className="py-3.5 px-4 sm:px-6">Printout Service Name</th>
-                  <th className="py-3.5 px-4 sm:px-6 text-center">Stock Type</th>
+                  <th className="py-3.5 px-4 sm:px-6">Item / Service Name</th>
+                  <th className="py-3.5 px-4 sm:px-6 text-center">Category</th>
                   <th className="py-3.5 px-4 sm:px-6 text-right">Actual / Discount Price</th>
                   <th className="py-3.5 px-4 sm:px-6 hidden lg:table-cell">Notes</th>
                   <th className="py-3.5 px-4 sm:px-6 text-center">Actions</th>
@@ -462,9 +462,9 @@ export default function InventoryTab({
                       {item.itemName}
                     </td>
                     <td className="py-3.5 px-4 sm:px-6 text-center">
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl font-bold text-[11px] bg-fuchsia-500/15 text-fuchsia-300 border border-fuchsia-500/30">
-                        <Printer className="w-3 h-3" />
-                        <span>PRINTOUT</span>
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl font-bold text-[10px] bg-fuchsia-500/15 text-fuchsia-300 border border-fuchsia-500/30">
+                        <Printer className="w-3 h-3 shrink-0" />
+                        <span>PRINTOUT / OTHER</span>
                       </span>
                     </td>
                     <td className="py-3.5 px-4 sm:px-6 text-right font-mono">
@@ -712,7 +712,7 @@ export default function InventoryTab({
                         ...formData,
                         isPrintout: true,
                         availableQty: 0,
-                        reason: formData.reason === 'Stock In' ? 'Printout Service' : formData.reason,
+                        reason: formData.reason === 'Stock In' ? 'Printout, Photoframes & Others' : formData.reason,
                       })
                     }
                     className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold border transition ${
@@ -721,13 +721,13 @@ export default function InventoryTab({
                         : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
                     }`}
                   >
-                    <Printer className="w-4 h-4" />
-                    <span>Printout Price</span>
+                    <Printer className="w-4 h-4 shrink-0" />
+                    <span className="text-[11px] leading-tight text-left">PRINTOUT, PHOTOFRAMES &amp; OTHERS</span>
                   </button>
                 </div>
                 {formData.isPrintout && (
                   <p className="text-[11px] text-fuchsia-300/80 mt-2">
-                    Listed separately under Printout Prices. No own stock; choose which stock ITNO to deduct from when marking OUT.
+                    Listed separately under PRINTOUT, PHOTOFRAMES &amp; OTHERS. No own stock; choose which stock ITNO to deduct from when marking OUT.
                   </p>
                 )}
               </div>
@@ -758,7 +758,7 @@ export default function InventoryTab({
                     type="number"
                     min="0"
                     disabled={formData.isPrintout}
-                    placeholder={formData.isPrintout ? 'N/A (Printout)' : '0 (Optional)'}
+                    placeholder={formData.isPrintout ? 'N/A (No own stock)' : '0 (Optional)'}
                     value={formData.isPrintout ? '' : formData.availableQty}
                     onChange={(e) =>
                       setFormData({

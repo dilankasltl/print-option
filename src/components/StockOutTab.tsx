@@ -605,7 +605,7 @@ export default function StockOutTab({
                         <div className="flex items-center gap-2.5 shrink-0 font-mono">
                           {it.isPrintout ? (
                             <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-fuchsia-500/20 text-fuchsia-300">
-                              PRINTOUT
+                              PRINTOUT / OTHER
                             </span>
                           ) : (
                             <span
@@ -636,7 +636,7 @@ export default function StockOutTab({
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-bold text-fuchsia-300 flex items-center gap-1.5">
                   <Printer className="w-3.5 h-3.5" />
-                  <span>Printout Item Selected ({activeItem.itno})</span>
+                  <span>PRINTOUT, PHOTOFRAMES &amp; OTHERS ({activeItem.itno})</span>
                 </span>
                 <span className="text-[10px] text-slate-400">No own stock</span>
               </div>
@@ -666,7 +666,7 @@ export default function StockOutTab({
                   {activeItem.isPrintout
                     ? deductTargetItem
                       ? deductTargetItem.availableQty
-                      : 'Printout'
+                      : 'Service'
                     : activeItem.availableQty}
                 </p>
               </div>

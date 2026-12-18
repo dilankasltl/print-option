@@ -174,7 +174,7 @@ export default function StockDeductPicker({
             }}
             className="w-full text-left px-3 py-2 text-[11px] text-slate-400 hover:bg-slate-800/80 hover:text-slate-200 flex items-center justify-between"
           >
-            <span>No stock deduction (Printout Service only)</span>
+            <span>No stock deduction (Service only)</span>
           </button>
 
           {filtered.length === 0 ? (

@@ -1105,7 +1105,7 @@ export default function CreditTab({
                           <div className="flex items-center gap-2.5 shrink-0 font-mono">
                             {it.isPrintout ? (
                               <span className="text-[10px] px-1.5 py-0.5 rounded bg-fuchsia-500/20 text-fuchsia-300 font-bold">
-                                PRINTOUT
+                                PRINTOUT / OTHER
                               </span>
                             ) : (
                               <span
