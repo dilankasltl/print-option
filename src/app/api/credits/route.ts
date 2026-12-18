@@ -3,6 +3,7 @@ import { connectToDatabase } from '@/lib/mongodb';
 import CreditRecord from '@/models/CreditRecord';
 import Item from '@/models/Item';
 import StockOut, { IStockOutItem } from '@/models/StockOut';
+import { syncCashBalanceForDate } from '@/lib/cashBalanceSync';
 import { getAdminSession } from '@/lib/auth';
 
 function getInvoicePrefix(date: Date): string {
@@ -310,6 +311,10 @@ export async function POST(req: NextRequest) {
       notes: String(notes || '').trim(),
       recordedBy,
     });
+
+    if (paid > 0) {
+      await syncCashBalanceForDate(finalDateString, true);
+    }
 
     return NextResponse.json(
       {

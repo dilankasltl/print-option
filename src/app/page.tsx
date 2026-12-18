@@ -161,7 +161,9 @@ export default function Home() {
               />
             )}
 
-            {activeTab === 'cash-balance' && <CashBalanceTab />}
+            {activeTab === 'cash-balance' && (
+              <CashBalanceTab onNavigateToLoans={() => setActiveTab('credits')} />
+            )}
           </div>
         )}
       </main>

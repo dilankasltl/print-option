@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/mongodb';
 import StockOut from '@/models/StockOut';
 import Item from '@/models/Item';
-import CashBalance from '@/models/CashBalance';
 import CreditRecord from '@/models/CreditRecord';
+import { syncCashBalanceForDate } from '@/lib/cashBalanceSync';
 import { getAdminSession } from '@/lib/auth';
 
 export async function DELETE(
@@ -41,23 +41,31 @@ export async function DELETE(
       }
     }
 
-    // If it was Cash payment, deduct from CashBalance
+    const affectedDates = new Set<string>();
     if (record.paymentMethod === 'Cash') {
-      const cashEntry = await CashBalance.findOne({ dateString: record.dateString });
-      if (cashEntry) {
-        cashEntry.cashSales = Math.max(0, cashEntry.cashSales - record.netAmount);
-        cashEntry.expectedClosingCash =
-          cashEntry.openingCash + cashEntry.cashSales - cashEntry.totalExpenses;
-        await cashEntry.save();
-      }
+      affectedDates.add(record.dateString);
     }
 
-    // If it was Credit sale, remove linked CreditRecord
+    // If it was Credit sale, remove linked CreditRecord and collect any Cash payment dates
     if (record.paymentMethod === 'Credit') {
+      const linkedCredits = await CreditRecord.find({ stockOutId: record._id }).lean();
+      for (const cr of linkedCredits) {
+        if (Array.isArray(cr.payments)) {
+          for (const p of cr.payments) {
+            if (p.paymentMethod === 'Cash' && p.dateString) {
+              affectedDates.add(p.dateString);
+            }
+          }
+        }
+      }
       await CreditRecord.deleteMany({ stockOutId: record._id });
     }
 
     await StockOut.findByIdAndDelete(id);
+
+    for (const dateStr of Array.from(affectedDates)) {
+      await syncCashBalanceForDate(dateStr, false);
+    }
 
     return NextResponse.json({
       success: true,

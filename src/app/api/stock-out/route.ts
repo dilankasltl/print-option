@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/mongodb';
 import StockOut, { IStockOutItem } from '@/models/StockOut';
 import Item from '@/models/Item';
-import CashBalance from '@/models/CashBalance';
 import CreditRecord from '@/models/CreditRecord';
+import { syncCashBalanceForDate } from '@/lib/cashBalanceSync';
 import { getAdminSession } from '@/lib/auth';
 
 function getInvoicePrefix(date: Date): string {
@@ -256,24 +256,9 @@ export async function POST(req: NextRequest) {
       recordedBy,
     });
 
-    // If payment method is Cash, update CashBalance for this date
+    // Sync CashBalance for Cash sales OR Credit sales with initial Cash advance
     if (paymentMethod === 'Cash') {
-      const existingCash = await CashBalance.findOne({ dateString });
-      if (existingCash) {
-        existingCash.cashSales += netAmount;
-        existingCash.expectedClosingCash =
-          existingCash.openingCash + existingCash.cashSales - existingCash.totalExpenses;
-        await existingCash.save();
-      } else {
-        await CashBalance.create({
-          dateString,
-          openingCash: 0,
-          cashSales: netAmount,
-          expenses: [],
-          totalExpenses: 0,
-          expectedClosingCash: netAmount,
-        });
-      }
+      await syncCashBalanceForDate(dateString, true);
     } else if (isCreditSale) {
       // Auto-record Loan Entry in Loan Book
       const balanceAmount = Math.max(0, netAmount - finalPaid);
@@ -325,6 +310,10 @@ export async function POST(req: NextRequest) {
         notes: String(reason || 'POS Credit Sale').trim(),
         recordedBy,
       });
+
+      if (finalPaid > 0) {
+        await syncCashBalanceForDate(dateString, true);
+      }
     }
 
     return NextResponse.json({

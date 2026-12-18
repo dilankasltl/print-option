@@ -12,6 +12,7 @@ export interface ICashBalance extends Document {
   dateString: string; // YYYY-MM-DD
   openingCash: number;
   cashSales: number;
+  loanCashReceived?: number;
   expenses: IExpense[];
   totalExpenses: number;
   expectedClosingCash: number;
@@ -47,6 +48,10 @@ const CashBalanceSchema = new Schema<ICashBalance>(
       min: 0,
     },
     cashSales: {
+      type: Number,
+      default: 0,
+    },
+    loanCashReceived: {
       type: Number,
       default: 0,
     },

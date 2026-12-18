@@ -3,6 +3,7 @@ import { connectToDatabase } from '@/lib/mongodb';
 import CreditRecord from '@/models/CreditRecord';
 import Item from '@/models/Item';
 import StockOut from '@/models/StockOut';
+import { syncCashBalanceForDate } from '@/lib/cashBalanceSync';
 import { getAdminSession } from '@/lib/auth';
 
 // Record a payment or update credit details
@@ -33,6 +34,7 @@ export async function PATCH(
       return NextResponse.json({ error: 'Credit record not found' }, { status: 404 });
     }
 
+    let paymentDateSynced: string | null = null;
     if (paymentAmount !== undefined && Number(paymentAmount) > 0) {
       const amountToPay = Math.min(record.balanceAmount, Number(paymentAmount));
       if (amountToPay <= 0) {
@@ -58,6 +60,10 @@ export async function PATCH(
       record.balanceAmount = Math.max(0, record.totalAmount - record.paidAmount);
       record.status =
         record.balanceAmount <= 0 ? 'Settled' : record.paidAmount > 0 ? 'Partial' : 'Pending';
+
+      if (paymentMethod === 'Cash') {
+        paymentDateSynced = payDate;
+      }
     }
 
     if (customerPhone !== undefined) record.customerPhone = String(customerPhone).trim();
@@ -65,6 +71,10 @@ export async function PATCH(
     if (notes !== undefined) record.notes = String(notes).trim();
 
     await record.save();
+
+    if (paymentDateSynced) {
+      await syncCashBalanceForDate(paymentDateSynced, true);
+    }
 
     return NextResponse.json({
       success: true,
@@ -123,7 +133,20 @@ export async function DELETE(
       }
     }
 
+    const affectedCashDates = new Set<string>();
+    if (Array.isArray(record.payments)) {
+      for (const p of record.payments) {
+        if (p.paymentMethod === 'Cash' && p.dateString) {
+          affectedCashDates.add(p.dateString);
+        }
+      }
+    }
+
     await CreditRecord.findByIdAndDelete(id);
+
+    for (const dStr of Array.from(affectedCashDates)) {
+      await syncCashBalanceForDate(dStr, false);
+    }
 
     return NextResponse.json({
       success: true,

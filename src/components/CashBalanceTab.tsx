@@ -18,8 +18,13 @@ import {
   CalendarDays,
   ChevronLeft,
   ChevronRight,
-  Sparkles,
+  BookOpen,
+  ArrowRight,
 } from 'lucide-react';
+
+interface CashBalanceTabProps {
+  onNavigateToLoans?: () => void;
+}
 
 interface ExpenseItem {
   id: string;
@@ -43,7 +48,7 @@ function addDaysToDateString(dateStr: string, delta: number): string {
   return dt.toISOString().split('T')[0];
 }
 
-export default function CashBalanceTab() {
+export default function CashBalanceTab({ onNavigateToLoans }: CashBalanceTabProps = {}) {
   const todayStr = getLocalTodayStr();
   const currentMonthStr = todayStr.substring(0, 7);
 
@@ -58,6 +63,18 @@ export default function CashBalanceTab() {
 
   const [openingCash, setOpeningCash] = useState<number>(0);
   const [cashSales, setCashSales] = useState<number>(0);
+  const [loanCashReceived, setLoanCashReceived] = useState<number>(0);
+  const [loanActivity, setLoanActivity] = useState<{
+    collections: any[];
+    loansIssued: any[];
+    totalLoanCashReceived: number;
+    totalLoansIssuedAmount: number;
+  }>({
+    collections: [],
+    loansIssued: [],
+    totalLoanCashReceived: 0,
+    totalLoansIssuedAmount: 0,
+  });
   const [expenses, setExpenses] = useState<ExpenseItem[]>([]);
   const [actualClosingCash, setActualClosingCash] = useState<string>('');
   const [notes, setNotes] = useState('');
@@ -92,9 +109,20 @@ export default function CashBalanceTab() {
         const d = data.data;
         setOpeningCash(d.openingCash || 0);
         setCashSales(d.cashSales || 0);
+        setLoanCashReceived(d.loanCashReceived || 0);
         setExpenses(d.expenses || []);
         setActualClosingCash(d.actualClosingCash !== undefined ? String(d.actualClosingCash) : '');
         setNotes(d.notes || '');
+        if (data.loanActivity) {
+          setLoanActivity(data.loanActivity);
+        } else {
+          setLoanActivity({
+            collections: [],
+            loansIssued: [],
+            totalLoanCashReceived: d.loanCashReceived || 0,
+            totalLoansIssuedAmount: 0,
+          });
+        }
         setSavedStatus(`Saved for ${dateStr}`);
       }
     } catch (err) {
@@ -226,7 +254,8 @@ export default function CashBalanceTab() {
 
   // Calculations for Single Date
   const totalExpenses = expenses.reduce((sum, it) => sum + (Number(it.amount) || 0), 0);
-  const expectedClosingCash = Number(openingCash) + Number(cashSales) - totalExpenses;
+  const expectedClosingCash =
+    Number(openingCash) + Number(cashSales) + Number(loanCashReceived) - totalExpenses;
   const counted = actualClosingCash !== '' ? Number(actualClosingCash) : null;
   const difference = counted !== null ? counted - expectedClosingCash : null;
 
@@ -348,8 +377,8 @@ export default function CashBalanceTab() {
             </div>
           </div>
 
-          {/* 4 Formula Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {/* 5 Formula Cards (Joined with Loan Book Collections) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
             {/* 1. Opening Cash */}
             <div className="bg-slate-900/80 border border-slate-800 p-5 rounded-3xl shadow-lg relative">
               <div className="flex items-center justify-between text-slate-400 mb-2">
@@ -387,15 +416,31 @@ export default function CashBalanceTab() {
                 Rs. {Number(cashSales).toLocaleString('en-US', { minimumFractionDigits: 2 })}
               </p>
               <p className="text-[10px] text-slate-500 mt-2">
-                Auto-synced from daily cash sales
+                POS direct cash sales
               </p>
             </div>
 
-            {/* 3. Total Expenses */}
+            {/* 3. Loan Cash Received (From Loan Book) */}
+            <div className="bg-gradient-to-br from-amber-950/30 to-slate-900 border border-amber-500/30 p-5 rounded-3xl shadow-lg relative">
+              <div className="flex items-center justify-between text-slate-400 mb-2">
+                <span className="text-xs font-bold uppercase tracking-wider text-amber-400 flex items-center gap-1">
+                  <BookOpen className="w-3.5 h-3.5" /> 3. Loan Cash In
+                </span>
+                <ArrowUpRight className="w-4 h-4 text-amber-400" />
+              </div>
+              <p className="font-mono font-black text-2xl text-amber-400">
+                + Rs. {Number(loanCashReceived).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+              </p>
+              <p className="text-[10px] text-amber-300/80 mt-2">
+                Loan advances &amp; settlements (Cash)
+              </p>
+            </div>
+
+            {/* 4. Total Expenses */}
             <div className="bg-slate-900/80 border border-slate-800 p-5 rounded-3xl shadow-lg relative">
               <div className="flex items-center justify-between text-slate-400 mb-2">
                 <span className="text-xs font-bold uppercase tracking-wider text-rose-400 flex items-center gap-1">
-                  <ArrowDownRight className="w-3.5 h-3.5" /> 3. Petty Expenses
+                  <ArrowDownRight className="w-3.5 h-3.5" /> 4. Petty Expenses
                 </span>
                 <Receipt className="w-4 h-4 text-rose-400" />
               </div>
@@ -407,18 +452,20 @@ export default function CashBalanceTab() {
               </p>
             </div>
 
-            {/* 4. Expected In Drawer */}
-            <div className="bg-gradient-to-br from-sky-950/60 to-slate-900 border border-sky-500/40 p-5 rounded-3xl shadow-lg relative">
+            {/* 5. Expected In Drawer */}
+            <div className="bg-gradient-to-br from-sky-950/60 to-slate-900 border border-sky-500/40 p-5 rounded-3xl shadow-lg relative sm:col-span-2 lg:col-span-1">
               <div className="flex items-center justify-between text-sky-400 mb-2">
                 <span className="text-xs font-bold uppercase tracking-wider">
-                  4. Expected in Drawer
+                  5. Expected Drawer
                 </span>
                 <Scale className="w-4 h-4 text-sky-400" />
               </div>
               <p className="font-mono font-black text-2xl text-white">
                 Rs. {expectedClosingCash.toLocaleString('en-US', { minimumFractionDigits: 2 })}
               </p>
-              <p className="text-[10px] text-sky-300/80 mt-2">Opening + Sales - Expenses</p>
+              <p className="text-[10px] text-sky-300/80 mt-2">
+                Opening + Sales + Loan Cash - Expenses
+              </p>
             </div>
           </div>
 
@@ -615,6 +662,130 @@ export default function CashBalanceTab() {
               </button>
             </div>
           </div>
+
+          {/* Connected Loan Book Activity for Selected Date */}
+          <div className="bg-slate-900/80 border border-amber-500/30 rounded-3xl p-5 sm:p-6 shadow-xl space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-800">
+              <div>
+                <h3 className="text-sm font-bold text-white uppercase tracking-wider flex items-center gap-2">
+                  <BookOpen className="w-4 h-4 text-amber-400" />
+                  <span>Loan Book Activity on {selectedDate}</span>
+                </h3>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Cash payments received from Loan customers automatically add to Expected in Drawer.
+                </p>
+              </div>
+              {onNavigateToLoans && (
+                <button
+                  type="button"
+                  onClick={onNavigateToLoans}
+                  className="self-start sm:self-auto px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-xs font-bold flex items-center gap-1.5 transition"
+                >
+                  <span>Open Loan Book</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {/* Column A: Loan Payments Collected on this Date */}
+              <div className="bg-slate-950/70 border border-slate-800 rounded-2xl p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-amber-300">
+                    Loan Payments Received ({loanActivity.collections.length})
+                  </span>
+                  <span className="font-mono text-xs font-bold text-emerald-400">
+                    Cash: +Rs. {Number(loanCashReceived).toFixed(2)}
+                  </span>
+                </div>
+
+                {loanActivity.collections.length === 0 ? (
+                  <p className="text-xs text-slate-500 py-4 text-center">
+                    No loan payments collected on {selectedDate}.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-slate-800/80 max-h-52 overflow-y-auto pr-1 text-xs">
+                    {loanActivity.collections.map((c, idx) => (
+                      <div key={idx} className="py-2.5 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-bold text-white truncate">
+                            {c.customerName}
+                            {c.invoiceNo && (
+                              <span className="ml-2 font-mono text-[10px] text-sky-400">
+                                {c.invoiceNo}
+                              </span>
+                            )}
+                          </p>
+                          <p className="text-[11px] text-slate-400 truncate">
+                            {c.description}
+                            {c.note ? ` • ${c.note}` : ''}
+                          </p>
+                        </div>
+                        <div className="text-right shrink-0 font-mono">
+                          <span className="font-bold text-emerald-400 block">
+                            +Rs. {Number(c.amount).toFixed(2)}
+                          </span>
+                          <span
+                            className={`text-[10px] px-1.5 py-0.2 rounded ${
+                              c.paymentMethod === 'Cash'
+                                ? 'bg-amber-500/20 text-amber-300'
+                                : 'bg-slate-800 text-slate-400'
+                            }`}
+                          >
+                            {c.paymentMethod} {c.paymentMethod === 'Cash' ? '(In Drawer)' : ''}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Column B: New Loans Issued on this Date */}
+              <div className="bg-slate-950/70 border border-slate-800 rounded-2xl p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-rose-300">
+                    New Loans Issued ({loanActivity.loansIssued.length})
+                  </span>
+                  <span className="font-mono text-xs font-bold text-rose-400">
+                    Total: Rs. {Number(loanActivity.totalLoansIssuedAmount || 0).toFixed(2)}
+                  </span>
+                </div>
+
+                {loanActivity.loansIssued.length === 0 ? (
+                  <p className="text-xs text-slate-500 py-4 text-center">
+                    No new loans issued on {selectedDate}.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-slate-800/80 max-h-52 overflow-y-auto pr-1 text-xs">
+                    {loanActivity.loansIssued.map((l, idx) => (
+                      <div key={idx} className="py-2.5 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-bold text-white truncate">
+                            {l.customerName}
+                            {l.invoiceNo && (
+                              <span className="ml-2 font-mono text-[10px] text-sky-400">
+                                {l.invoiceNo}
+                              </span>
+                            )}
+                          </p>
+                          <p className="text-[11px] text-slate-400 truncate">{l.description}</p>
+                        </div>
+                        <div className="text-right shrink-0 font-mono">
+                          <span className="font-bold text-white block">
+                            Rs. {Number(l.totalAmount).toFixed(2)}
+                          </span>
+                          <span className="text-[10px] text-rose-400">
+                            Bal: Rs. {Number(l.balanceAmount).toFixed(2)}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
         </div>
       )}
 
@@ -673,21 +844,31 @@ export default function CashBalanceTab() {
             </div>
           </div>
 
-          {/* 3 Weekly KPI Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          {/* 4 Weekly KPI Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="bg-gradient-to-br from-slate-900 to-slate-950 border border-slate-800 p-5 rounded-3xl shadow-xl">
               <span className="text-xs font-bold uppercase tracking-wider text-emerald-400 block mb-1">
-                Total Week Cash In (Sales)
+                Week Cash Sales
               </span>
               <p className="font-mono font-black text-2xl sm:text-3xl text-emerald-400">
                 Rs. {Number(summaryData?.summary?.totalSales || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
               </p>
-              <p className="text-[11px] text-slate-400 mt-2">Cash sales during this week</p>
+              <p className="text-[11px] text-slate-400 mt-2">POS cash sales this week</p>
+            </div>
+
+            <div className="bg-gradient-to-br from-slate-900 to-slate-950 border border-amber-500/30 p-5 rounded-3xl shadow-xl">
+              <span className="text-xs font-bold uppercase tracking-wider text-amber-400 block mb-1">
+                Week Loan Cash In
+              </span>
+              <p className="font-mono font-black text-2xl sm:text-3xl text-amber-400">
+                + Rs. {Number(summaryData?.summary?.totalLoanCash || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+              </p>
+              <p className="text-[11px] text-slate-400 mt-2">Loan cash collected this week</p>
             </div>
 
             <div className="bg-gradient-to-br from-slate-900 to-slate-950 border border-slate-800 p-5 rounded-3xl shadow-xl">
               <span className="text-xs font-bold uppercase tracking-wider text-rose-400 block mb-1">
-                Total Week Petty Expenses
+                Week Petty Expenses
               </span>
               <p className="font-mono font-black text-2xl sm:text-3xl text-rose-400">
                 - Rs. {Number(summaryData?.summary?.totalExpenses || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
@@ -702,7 +883,7 @@ export default function CashBalanceTab() {
               <p className="font-mono font-black text-2xl sm:text-3xl text-white">
                 Rs. {Number(summaryData?.summary?.netCashFlow || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
               </p>
-              <p className="text-[11px] text-sky-300/80 mt-2">Sales minus Petty Expenses</p>
+              <p className="text-[11px] text-sky-300/80 mt-2">Sales + Loan Cash - Expenses</p>
             </div>
           </div>
 
@@ -718,7 +899,8 @@ export default function CashBalanceTab() {
                   <tr>
                     <th className="py-3 px-4">Day & Date</th>
                     <th className="py-3 px-4 text-right">Opening Cash</th>
-                    <th className="py-3 px-4 text-right">Cash In (Sales)</th>
+                    <th className="py-3 px-4 text-right">Cash Sales</th>
+                    <th className="py-3 px-4 text-right">Loan Cash In</th>
                     <th className="py-3 px-4 text-right">Expenses</th>
                     <th className="py-3 px-4 text-right">Expected Drawer</th>
                     <th className="py-3 px-4 text-right">Counted</th>
@@ -728,7 +910,7 @@ export default function CashBalanceTab() {
                 <tbody className="divide-y divide-slate-800/60">
                   {!summaryData?.dailyBreakdown || summaryData.dailyBreakdown.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="text-center py-8 text-slate-500 font-sans">
+                      <td colSpan={8} className="text-center py-8 text-slate-500 font-sans">
                         No cash records logged for this week.
                       </td>
                     </tr>
@@ -744,6 +926,9 @@ export default function CashBalanceTab() {
                         </td>
                         <td className="py-3 px-4 text-right font-bold text-emerald-400">
                           Rs. {Number(row.cashSales).toFixed(2)}
+                        </td>
+                        <td className="py-3 px-4 text-right font-bold text-amber-400">
+                          +Rs. {Number(row.loanCashReceived || 0).toFixed(2)}
                         </td>
                         <td className="py-3 px-4 text-right text-rose-400">
                           -Rs. {Number(row.totalExpenses).toFixed(2)}
@@ -844,21 +1029,31 @@ export default function CashBalanceTab() {
             </div>
           </div>
 
-          {/* 3 Monthly KPI Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          {/* 4 Monthly KPI Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="bg-gradient-to-br from-slate-900 to-slate-950 border border-slate-800 p-5 rounded-3xl shadow-xl">
               <span className="text-xs font-bold uppercase tracking-wider text-emerald-400 block mb-1">
-                Total Month Cash In (Sales)
+                Month Cash Sales
               </span>
               <p className="font-mono font-black text-2xl sm:text-3xl text-emerald-400">
                 Rs. {Number(summaryData?.summary?.totalSales || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
               </p>
-              <p className="text-[11px] text-slate-400 mt-2">All cash receipts in {selectedMonth}</p>
+              <p className="text-[11px] text-slate-400 mt-2">POS cash sales in {selectedMonth}</p>
+            </div>
+
+            <div className="bg-gradient-to-br from-slate-900 to-slate-950 border border-amber-500/30 p-5 rounded-3xl shadow-xl">
+              <span className="text-xs font-bold uppercase tracking-wider text-amber-400 block mb-1">
+                Month Loan Cash In
+              </span>
+              <p className="font-mono font-black text-2xl sm:text-3xl text-amber-400">
+                + Rs. {Number(summaryData?.summary?.totalLoanCash || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+              </p>
+              <p className="text-[11px] text-slate-400 mt-2">Loan cash collected in {selectedMonth}</p>
             </div>
 
             <div className="bg-gradient-to-br from-slate-900 to-slate-950 border border-slate-800 p-5 rounded-3xl shadow-xl">
               <span className="text-xs font-bold uppercase tracking-wider text-rose-400 block mb-1">
-                Total Month Petty Expenses
+                Month Petty Expenses
               </span>
               <p className="font-mono font-black text-2xl sm:text-3xl text-rose-400">
                 - Rs. {Number(summaryData?.summary?.totalExpenses || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
@@ -873,7 +1068,7 @@ export default function CashBalanceTab() {
               <p className="font-mono font-black text-2xl sm:text-3xl text-white">
                 Rs. {Number(summaryData?.summary?.netCashFlow || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
               </p>
-              <p className="text-[11px] text-sky-300/80 mt-2">Monthly Sales minus Expenses</p>
+              <p className="text-[11px] text-sky-300/80 mt-2">Sales + Loan Cash - Expenses</p>
             </div>
           </div>
 
@@ -889,7 +1084,8 @@ export default function CashBalanceTab() {
                   <tr>
                     <th className="py-3 px-4">Date</th>
                     <th className="py-3 px-4 text-right">Opening Cash</th>
-                    <th className="py-3 px-4 text-right">Cash In (Sales)</th>
+                    <th className="py-3 px-4 text-right">Cash Sales</th>
+                    <th className="py-3 px-4 text-right">Loan Cash In</th>
                     <th className="py-3 px-4 text-right">Expenses</th>
                     <th className="py-3 px-4 text-right">Expected Drawer</th>
                     <th className="py-3 px-4 text-right">Counted</th>
@@ -899,7 +1095,7 @@ export default function CashBalanceTab() {
                 <tbody className="divide-y divide-slate-800/60">
                   {!summaryData?.dailyBreakdown || summaryData.dailyBreakdown.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="text-center py-8 text-slate-500 font-sans">
+                      <td colSpan={8} className="text-center py-8 text-slate-500 font-sans">
                         No cash records found for {selectedMonth}.
                       </td>
                     </tr>
@@ -914,6 +1110,9 @@ export default function CashBalanceTab() {
                         </td>
                         <td className="py-3 px-4 text-right font-bold text-emerald-400">
                           Rs. {Number(row.cashSales).toFixed(2)}
+                        </td>
+                        <td className="py-3 px-4 text-right font-bold text-amber-400">
+                          +Rs. {Number(row.loanCashReceived || 0).toFixed(2)}
                         </td>
                         <td className="py-3 px-4 text-right text-rose-400">
                           -Rs. {Number(row.totalExpenses).toFixed(2)}
