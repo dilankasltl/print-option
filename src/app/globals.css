@@ -85,12 +85,26 @@ body {
   }
 
   .bill-modal-card {
+    display: block !important;
     border: none !important;
     background: transparent !important;
     box-shadow: none !important;
     margin: 0 auto !important;
     padding: 0 !important;
     max-width: 100% !important;
+    max-height: none !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  .bill-scroll-area {
+    display: block !important;
+    overflow: visible !important;
+    max-height: none !important;
+    height: auto !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: transparent !important;
   }
 
   .no-print {

@@ -39,11 +39,11 @@ export default function BillModal({ sale, onClose }: BillModalProps) {
   const grandTotalSavings = itemSavings + additionalDiscount;
 
   return (
-    <div className="bill-modal-portal fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/85 backdrop-blur-sm overflow-y-auto">
-      <div className="bill-modal-card w-full max-w-md bg-slate-900 border border-slate-700 rounded-3xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200 my-4">
+    <div className="bill-modal-portal fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/85 backdrop-blur-sm overflow-hidden">
+      <div className="bill-modal-card w-full max-w-md max-h-[92vh] flex flex-col bg-slate-900 border border-slate-700 rounded-3xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
         
-        {/* Action Header (Hidden in Print) */}
-        <div className="no-print p-3.5 sm:p-4 bg-slate-800/90 border-b border-slate-700/80 flex items-center justify-between">
+        {/* Action Header (Pinned at Top, Hidden in Print) */}
+        <div className="no-print shrink-0 p-3.5 sm:p-4 bg-slate-800/90 border-b border-slate-700/80 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-400 shrink-0" />
             <div>
@@ -69,11 +69,11 @@ export default function BillModal({ sale, onClose }: BillModalProps) {
           </div>
         </div>
 
-        {/* Printable Receipt Paper Container */}
-        <div className="p-3 sm:p-5 bg-slate-900/60 flex justify-center">
+        {/* Scrollable Printable Receipt Paper Container */}
+        <div className="bill-scroll-area flex-1 min-h-0 overflow-y-auto p-3 sm:p-5 bg-slate-900/60 flex justify-center items-start">
           <div
             ref={receiptRef}
-            className="printable-receipt w-full max-w-[78mm] bg-white text-slate-900 p-4 sm:p-5 rounded-xl shadow-xl font-mono text-xs leading-tight"
+            className="printable-receipt w-full max-w-[78mm] bg-white text-slate-900 p-4 sm:p-5 rounded-xl shadow-xl font-mono text-xs leading-tight shrink-0"
           >
             {/* Header */}
             <div className="text-center pb-2.5 border-b border-dashed border-slate-400">
@@ -219,7 +219,7 @@ export default function BillModal({ sale, onClose }: BillModalProps) {
 
             {/* Footer */}
             <div className="pt-2.5 border-t border-dashed border-slate-400 text-center space-y-0.5">
-              <p className="font-bold text-slate-900 text-[10px]">Thank You For Your Business!</p>
+              <p className="font-bold text-slate-900 text-[10px]">Thank You For Choosing Us!</p>
               <p className="text-[9px] text-slate-600">
                 For Inquiries & Reorders: +94 71 723 7290
               </p>
@@ -230,8 +230,8 @@ export default function BillModal({ sale, onClose }: BillModalProps) {
           </div>
         </div>
 
-        {/* Modal Bottom Actions (Hidden in Print) */}
-        <div className="no-print p-3 bg-slate-800/90 border-t border-slate-700 flex items-center justify-between text-xs">
+        {/* Modal Bottom Actions (Pinned at Bottom, Hidden in Print) */}
+        <div className="no-print shrink-0 p-3 bg-slate-800/90 border-t border-slate-700 flex items-center justify-between text-xs">
           <span className="text-[11px] text-slate-400">
             Strictly 1 Page &bull; 80mm POS Slip
           </span>
