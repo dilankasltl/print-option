@@ -10,6 +10,12 @@ export interface ICreditPayment {
   paidAt: Date;
 }
 
+export interface IDeductItem {
+  itno: string;
+  itemName?: string;
+  qty: number;
+}
+
 export interface ICreditItem {
   itno: string;
   itemName: string;
@@ -17,6 +23,7 @@ export interface ICreditItem {
   unitPrice: number;
   isPrintout?: boolean;
   deductFromItno?: string;
+  deductItems?: IDeductItem[];
 }
 
 export interface ICreditRecord extends Document {
@@ -97,6 +104,16 @@ const CreditRecordSchema = new Schema<ICreditRecord>(
           unitPrice: { type: Number, default: 0 },
           isPrintout: { type: Boolean, default: false },
           deductFromItno: { type: String, trim: true, uppercase: true },
+          deductItems: {
+            type: [
+              {
+                itno: { type: String, required: true, trim: true, uppercase: true },
+                itemName: { type: String, trim: true },
+                qty: { type: Number, required: true, min: 1 },
+              },
+            ],
+            default: [],
+          },
         },
       ],
       default: [],

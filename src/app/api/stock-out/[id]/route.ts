@@ -24,10 +24,19 @@ export async function DELETE(
       return NextResponse.json({ error: 'Stock out record not found' }, { status: 404 });
     }
 
-    // Restore quantities back into Item collection (using deductFromItno for Printout items)
+    // Restore quantities back into Item collection (using deductItems / deductFromItno for Printout items)
     for (const item of record.items) {
       if (item.isPrintout) {
-        if (item.deductFromItno) {
+        if (Array.isArray(item.deductItems) && item.deductItems.length > 0) {
+          for (const d of item.deductItems) {
+            if (d.itno && d.qty > 0) {
+              await Item.updateOne(
+                { itno: d.itno },
+                { $inc: { availableQty: d.qty } }
+              );
+            }
+          }
+        } else if (item.deductFromItno) {
           await Item.updateOne(
             { itno: item.deductFromItno },
             { $inc: { availableQty: item.qty } }
@@ -46,13 +55,13 @@ export async function DELETE(
       affectedDates.add(record.dateString);
     }
 
-    // If it was Credit sale, remove linked CreditRecord and collect any Cash payment dates
+    // If it was Credit sale, remove linked CreditRecord and collect any Loan payment dates
     if (record.paymentMethod === 'Credit') {
       const linkedCredits = await CreditRecord.find({ stockOutId: record._id }).lean();
       for (const cr of linkedCredits) {
         if (Array.isArray(cr.payments)) {
           for (const p of cr.payments) {
-            if (p.paymentMethod === 'Cash' && p.dateString) {
+            if (p.dateString) {
               affectedDates.add(p.dateString);
             }
           }

@@ -6,6 +6,8 @@ export interface IExpense {
   amount: number;
   category: string;
   time: string;
+  status?: 'Pending' | 'Settled';
+  settledDate?: string;
 }
 
 export interface ICashBalance extends Document {
@@ -30,6 +32,12 @@ const ExpenseSchema = new Schema<IExpense>(
     amount: { type: Number, required: true, min: 0 },
     category: { type: String, default: 'General' },
     time: { type: String },
+    status: {
+      type: String,
+      enum: ['Pending', 'Settled'],
+      default: 'Settled',
+    },
+    settledDate: { type: String },
   },
   { _id: false }
 );

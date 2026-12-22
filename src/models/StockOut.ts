@@ -1,5 +1,11 @@
 import mongoose, { Schema, Document, Model } from 'mongoose';
 
+export interface IDeductItem {
+  itno: string;
+  itemName?: string;
+  qty: number;
+}
+
 export interface IStockOutItem {
   itemId?: mongoose.Types.ObjectId;
   itno: string;
@@ -10,6 +16,7 @@ export interface IStockOutItem {
   total: number;
   isPrintout?: boolean;
   deductFromItno?: string;
+  deductItems?: IDeductItem[];
 }
 
 export interface IStockOut extends Document {
@@ -75,6 +82,16 @@ const StockOutItemSchema = new Schema<IStockOutItem>(
       type: String,
       trim: true,
       uppercase: true,
+    },
+    deductItems: {
+      type: [
+        {
+          itno: { type: String, required: true, trim: true, uppercase: true },
+          itemName: { type: String, trim: true },
+          qty: { type: Number, required: true, min: 1 },
+        },
+      ],
+      default: [],
     },
   },
   { _id: false }

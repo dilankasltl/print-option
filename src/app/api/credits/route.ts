@@ -147,6 +147,7 @@ export async function POST(req: NextRequest) {
       unitPrice: number;
       isPrintout?: boolean;
       deductFromItno?: string;
+      deductItems?: Array<{ itno: string; itemName?: string; qty: number }>;
     }> = [];
     const stockDeductionTotals: Record<string, number> = {};
 
@@ -168,29 +169,49 @@ export async function POST(req: NextRequest) {
         }
 
         const isPrintout = Boolean(dbItem.isPrintout);
-        const cleanDeductItno = reqItem.deductFromItno
-          ? String(reqItem.deductFromItno).trim().toUpperCase()
-          : '';
+        const rawDeductList: Array<{ itno: string; qty: number }> = [];
+        if (isPrintout) {
+          if (Array.isArray(reqItem.deductItems) && reqItem.deductItems.length > 0) {
+            for (const d of reqItem.deductItems) {
+              const dItno = String(d?.itno || '').trim().toUpperCase();
+              if (!dItno) continue;
+              const dQty = Math.max(1, Number(d?.qty) || 1);
+              const existing = rawDeductList.find((x) => x.itno === dItno);
+              if (existing) existing.qty += dQty;
+              else rawDeductList.push({ itno: dItno, qty: dQty });
+            }
+          } else if (reqItem.deductFromItno) {
+            const cleanDeductItno = String(reqItem.deductFromItno).trim().toUpperCase();
+            if (cleanDeductItno) rawDeductList.push({ itno: cleanDeductItno, qty });
+          }
+        }
+
+        const resolvedDeductItems: Array<{ itno: string; itemName: string; qty: number }> = [];
 
         if (isPrintout) {
-          if (cleanDeductItno) {
-            const deductDbItem = await Item.findOne({ itno: cleanDeductItno });
+          for (const d of rawDeductList) {
+            const deductDbItem = await Item.findOne({ itno: d.itno });
             if (!deductDbItem) {
               return NextResponse.json(
-                { error: `Linked stock item "${cleanDeductItno}" not found` },
+                { error: `Linked stock item "${d.itno}" not found` },
                 { status: 400 }
               );
             }
-            const pendingTarget = (stockDeductionTotals[cleanDeductItno] || 0) + qty;
+            const pendingTarget = (stockDeductionTotals[d.itno] || 0) + d.qty;
             if (deductDbItem.availableQty < pendingTarget) {
               return NextResponse.json(
                 {
-                  error: `Insufficient stock for "${deductDbItem.itemName}" (${cleanDeductItno}). Available: ${deductDbItem.availableQty}, Requested: ${pendingTarget}`,
+                  error: `Insufficient stock for "${deductDbItem.itemName}" (${d.itno}). Available: ${deductDbItem.availableQty}, Requested: ${pendingTarget}`,
                 },
                 { status: 400 }
               );
             }
-            stockDeductionTotals[cleanDeductItno] = pendingTarget;
+            stockDeductionTotals[d.itno] = pendingTarget;
+            resolvedDeductItems.push({
+              itno: deductDbItem.itno,
+              itemName: deductDbItem.itemName,
+              qty: d.qty,
+            });
           }
         } else {
           const pendingItem = (stockDeductionTotals[cleanItno] || 0) + qty;
@@ -217,7 +238,11 @@ export async function POST(req: NextRequest) {
           qty,
           unitPrice,
           isPrintout,
-          deductFromItno: isPrintout && cleanDeductItno ? cleanDeductItno : undefined,
+          deductFromItno:
+            isPrintout && resolvedDeductItems.length === 1
+              ? resolvedDeductItems[0].itno
+              : undefined,
+          deductItems: isPrintout ? resolvedDeductItems : [],
         });
 
         processedStockOutItems.push({
@@ -229,7 +254,11 @@ export async function POST(req: NextRequest) {
           unitPrice,
           total: lineTotal,
           isPrintout,
-          deductFromItno: isPrintout && cleanDeductItno ? cleanDeductItno : undefined,
+          deductFromItno:
+            isPrintout && resolvedDeductItems.length === 1
+              ? resolvedDeductItems[0].itno
+              : undefined,
+          deductItems: isPrintout ? resolvedDeductItems : [],
         });
 
         calcTotalQty += qty;

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
-import StockDeductPicker from '@/components/StockDeductPicker';
+import StockDeductPicker, { DeductItemSelection } from '@/components/StockDeductPicker';
 import {
   BookOpen,
   Plus,
@@ -45,6 +45,7 @@ interface SelectedLoanItem {
   availableQty: number;
   isPrintout?: boolean;
   deductFromItno?: string;
+  deductItems?: DeductItemSelection[];
 }
 
 interface CreditPayment {
@@ -181,11 +182,15 @@ export default function CreditTab({
     setSelectedLoanItems(updatedItems);
     if (updatedItems.length > 0) {
       const desc = updatedItems
-        .map((it) =>
-          it.deductFromItno
+        .map((it) => {
+          if (it.deductItems && it.deductItems.length > 0) {
+            const listStr = it.deductItems.map((d) => `${d.itno} x${d.qty}`).join(', ');
+            return `${it.itno} - ${it.itemName} (x${it.qty}, from ${listStr})`;
+          }
+          return it.deductFromItno
             ? `${it.itno} - ${it.itemName} (x${it.qty}, from ${it.deductFromItno})`
-            : `${it.itno} - ${it.itemName} (x${it.qty})`
-        )
+            : `${it.itno} - ${it.itemName} (x${it.qty})`;
+        })
         .join(', ');
       const total = updatedItems.reduce(
         (sum, it) => sum + (Number(it.qty) || 1) * (Number(it.unitPrice) || 0),
@@ -218,7 +223,7 @@ export default function CreditTab({
           unitPrice: Number(stockItem.unitPrice) || 0,
           availableQty: Number(stockItem.availableQty) || 0,
           isPrintout: Boolean(stockItem.isPrintout),
-          deductFromItno: '',
+          deductItems: [],
         },
       ];
     }
@@ -228,9 +233,9 @@ export default function CreditTab({
     setIsLoanItemDropdownOpen(false);
   };
 
-  const handleUpdateSelectedDeductFrom = (index: number, deductFromItno: string) => {
+  const handleUpdateSelectedDeductItems = (index: number, deductItems: DeductItemSelection[]) => {
     const updated = selectedLoanItems.map((it, idx) =>
-      idx === index ? { ...it, deductFromItno } : it
+      idx === index ? { ...it, deductItems } : it
     );
     syncFormWithSelectedItems(updated);
   };
@@ -329,22 +334,29 @@ export default function CreditTab({
     }
 
     if (deductStockOnLoan && selectedLoanItems.length > 0) {
+      const requestedTotals: Record<string, number> = {};
       for (const it of selectedLoanItems) {
         if (it.isPrintout) {
-          if (it.deductFromItno) {
-            const target = items.find((s) => s.itno === it.deductFromItno);
-            if (target && it.qty > target.availableQty) {
-              setAddError(
-                `Insufficient stock in ${target.itno} (${target.itemName}) for "${it.itemName}". Available: ${target.availableQty}, Requested: ${it.qty}.`
-              );
-              return;
+          if (it.deductItems && it.deductItems.length > 0) {
+            for (const d of it.deductItems) {
+              requestedTotals[d.itno] = (requestedTotals[d.itno] || 0) + d.qty;
+              const target = items.find((s) => s.itno === d.itno);
+              if (target && requestedTotals[d.itno] > target.availableQty) {
+                setAddError(
+                  `Insufficient stock in ${target.itno} (${target.itemName}) for "${it.itemName}". Available: ${target.availableQty}, Requested total: ${requestedTotals[d.itno]}.`
+                );
+                return;
+              }
             }
           }
-        } else if (it.qty > it.availableQty) {
-          setAddError(
-            `Insufficient stock for "${it.itemName}" (${it.itno}). Available: ${it.availableQty}, Requested: ${it.qty}.`
-          );
-          return;
+        } else {
+          requestedTotals[it.itno] = (requestedTotals[it.itno] || 0) + it.qty;
+          if (requestedTotals[it.itno] > it.availableQty) {
+            setAddError(
+              `Insufficient stock for "${it.itemName}" (${it.itno}). Available: ${it.availableQty}, Requested: ${requestedTotals[it.itno]}.`
+            );
+            return;
+          }
         }
       }
     }
@@ -364,7 +376,10 @@ export default function CreditTab({
             qty: it.qty,
             unitPrice: it.unitPrice,
             isPrintout: it.isPrintout,
-            deductFromItno: it.isPrintout && it.deductFromItno ? it.deductFromItno : undefined,
+            deductItems:
+              it.isPrintout && it.deductItems && it.deductItems.length > 0
+                ? it.deductItems.map((d) => ({ itno: d.itno, qty: d.qty }))
+                : undefined,
           })),
           deductStock: deductStockOnLoan && selectedLoanItems.length > 0,
         }),
@@ -1200,13 +1215,13 @@ export default function CreditTab({
                             <StockDeductPicker
                               compact
                               items={items}
-                              value={it.deductFromItno || ''}
-                              onChange={(deductItno) =>
-                                handleUpdateSelectedDeductFrom(idx, deductItno)
+                              selectedItems={it.deductItems || []}
+                              onChangeSelected={(deductList) =>
+                                handleUpdateSelectedDeductItems(idx, deductList)
                               }
-                              requiredQty={it.qty}
-                              label="Deduct Stock From (ITNO)"
-                              placeholder="Select stock item (e.g. 032)..."
+                              defaultQty={it.qty}
+                              label="Deduct Stock From Item(s) (ITNO)"
+                              placeholder="Select stock items (e.g. 032, 031)..."
                             />
                           )}
                         </div>

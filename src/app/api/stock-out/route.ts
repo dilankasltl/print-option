@@ -105,6 +105,7 @@ export async function POST(req: NextRequest) {
       unitPrice?: number;
       actualPrice?: number;
       deductFromItno?: string;
+      deductItems?: Array<{ itno: string; qty?: number }>;
     }> = [];
 
     if (Array.isArray(items) && items.length > 0) {
@@ -149,30 +150,50 @@ export async function POST(req: NextRequest) {
       }
 
       const isPrintout = Boolean(dbItem.isPrintout);
-      const cleanDeductItno = requestedItem.deductFromItno
-        ? String(requestedItem.deductFromItno).trim().toUpperCase()
-        : '';
+      const rawDeductList: Array<{ itno: string; qty: number }> = [];
+      if (isPrintout) {
+        if (Array.isArray(requestedItem.deductItems) && requestedItem.deductItems.length > 0) {
+          for (const d of requestedItem.deductItems) {
+            const dItno = String(d?.itno || '').trim().toUpperCase();
+            if (!dItno) continue;
+            const dQty = Math.max(1, Number(d?.qty) || 1);
+            const existing = rawDeductList.find((x) => x.itno === dItno);
+            if (existing) existing.qty += dQty;
+            else rawDeductList.push({ itno: dItno, qty: dQty });
+          }
+        } else if (requestedItem.deductFromItno) {
+          const cleanDeductItno = String(requestedItem.deductFromItno).trim().toUpperCase();
+          if (cleanDeductItno) rawDeductList.push({ itno: cleanDeductItno, qty });
+        }
+      }
+
+      const resolvedDeductItems: Array<{ itno: string; itemName: string; qty: number }> = [];
 
       if (isPrintout) {
-        // Printout items have no own stock; deduct from linked stock ITNO if provided
-        if (cleanDeductItno) {
-          const deductDbItem = await Item.findOne({ itno: cleanDeductItno });
+        // Printout items have no own stock; deduct from linked stock ITNO(s) if provided
+        for (const d of rawDeductList) {
+          const deductDbItem = await Item.findOne({ itno: d.itno });
           if (!deductDbItem) {
             return NextResponse.json(
-              { error: `Linked stock item "${cleanDeductItno}" was not found!` },
+              { error: `Linked stock item "${d.itno}" was not found!` },
               { status: 400 }
             );
           }
-          const pendingForTarget = (stockDeductionTotals[cleanDeductItno] || 0) + qty;
+          const pendingForTarget = (stockDeductionTotals[d.itno] || 0) + d.qty;
           if (deductDbItem.availableQty < pendingForTarget) {
             return NextResponse.json(
               {
-                error: `Insufficient stock for "${deductDbItem.itemName}" (${cleanDeductItno})! Available: ${deductDbItem.availableQty}, Requested: ${pendingForTarget}`,
+                error: `Insufficient stock for "${deductDbItem.itemName}" (${d.itno})! Available: ${deductDbItem.availableQty}, Requested: ${pendingForTarget}`,
               },
               { status: 400 }
             );
           }
-          stockDeductionTotals[cleanDeductItno] = pendingForTarget;
+          stockDeductionTotals[d.itno] = pendingForTarget;
+          resolvedDeductItems.push({
+            itno: deductDbItem.itno,
+            itemName: deductDbItem.itemName,
+            qty: d.qty,
+          });
         }
       } else {
         const pendingForItem = (stockDeductionTotals[cleanItno] || 0) + qty;
@@ -206,7 +227,11 @@ export async function POST(req: NextRequest) {
         unitPrice,
         total,
         isPrintout,
-        deductFromItno: isPrintout && cleanDeductItno ? cleanDeductItno : undefined,
+        deductFromItno:
+          isPrintout && resolvedDeductItems.length === 1
+            ? resolvedDeductItems[0].itno
+            : undefined,
+        deductItems: isPrintout ? resolvedDeductItems : [],
       });
 
       calculatedTotalAmount += total;
@@ -265,11 +290,15 @@ export async function POST(req: NextRequest) {
       const status =
         balanceAmount <= 0 ? 'Settled' : finalPaid > 0 ? 'Partial' : 'Pending';
       const itemsDescription = processedItems
-        .map((it) =>
-          it.deductFromItno
+        .map((it) => {
+          if (it.deductItems && it.deductItems.length > 0) {
+            const listStr = it.deductItems.map((d) => `${d.itno} x${d.qty}`).join(', ');
+            return `${it.itemName} (x${it.qty}, from ${listStr})`;
+          }
+          return it.deductFromItno
             ? `${it.itemName} (x${it.qty}, from ${it.deductFromItno})`
-            : `${it.itemName} (x${it.qty})`
-        )
+            : `${it.itemName} (x${it.qty})`;
+        })
         .join(', ');
 
       await CreditRecord.create({
@@ -286,6 +315,7 @@ export async function POST(req: NextRequest) {
           unitPrice: it.unitPrice,
           isPrintout: it.isPrintout,
           deductFromItno: it.deductFromItno,
+          deductItems: it.deductItems,
         })),
         stockDeducted: Object.keys(stockDeductionTotals).length > 0,
         description: itemsDescription,

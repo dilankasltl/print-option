@@ -77,7 +77,7 @@ export async function GET(req: NextRequest) {
             {
               $match: {
                 'payments.dateString': { $gte: startDateStr, $lte: endDateStr },
-                'payments.paymentMethod': 'Cash',
+                'payments.paymentMethod': { $in: ['Cash', 'Card', 'Bank Transfer'] },
               },
             },
             {
@@ -295,19 +295,24 @@ export async function GET(req: NextRequest) {
         expectedClosingCash: computedCashSales + computedLoanCash,
       });
     } else {
+      const settledExpenses = (record.expenses || [])
+        .filter((item) => item.status !== 'Pending')
+        .reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
       const expected =
         (record.openingCash || 0) +
         computedCashSales +
         computedLoanCash -
-        (record.totalExpenses || 0);
+        settledExpenses;
 
       if (
         record.cashSales !== computedCashSales ||
         (record.loanCashReceived || 0) !== computedLoanCash ||
+        (record.totalExpenses || 0) !== settledExpenses ||
         record.expectedClosingCash !== expected
       ) {
         record.cashSales = computedCashSales;
         record.loanCashReceived = computedLoanCash;
+        record.totalExpenses = settledExpenses;
         record.expectedClosingCash = expected;
         if (record.actualClosingCash !== undefined) {
           record.difference = record.actualClosingCash - record.expectedClosingCash;
@@ -358,13 +363,21 @@ export async function POST(req: NextRequest) {
     // Recompute cash sales & loan book cash collections for this date
     const { cashSales, loanCashReceived } = await getDateCashTotals(dateString);
 
-    let totalExpenses = 0;
-    if (Array.isArray(expenses)) {
-      totalExpenses = expenses.reduce(
-        (sum, item) => sum + (Number(item.amount) || 0),
-        0
-      );
-    }
+    const normalizedExpenses = Array.isArray(expenses)
+      ? expenses.map((item: any) => ({
+          id: String(item.id || `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`),
+          description: String(item.description || '').trim(),
+          amount: Number(item.amount) || 0,
+          category: String(item.category || 'General'),
+          time: String(item.time || ''),
+          status: item.status === 'Pending' ? 'Pending' : 'Settled',
+          settledDate: item.settledDate ? String(item.settledDate) : undefined,
+        }))
+      : [];
+
+    const totalExpenses = normalizedExpenses
+      .filter((item) => item.status !== 'Pending')
+      .reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
 
     const currentOpening =
       openingCash !== undefined ? Math.max(0, Number(openingCash)) : 0;
@@ -384,7 +397,7 @@ export async function POST(req: NextRequest) {
         openingCash: currentOpening,
         cashSales,
         loanCashReceived,
-        expenses: expenses || [],
+        expenses: normalizedExpenses,
         totalExpenses,
         expectedClosingCash,
         actualClosingCash:

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import StockDeductPicker from '@/components/StockDeductPicker';
+import StockDeductPicker, { DeductItemSelection } from '@/components/StockDeductPicker';
 import {
   TrendingUp,
   Package,
@@ -70,7 +70,7 @@ export default function DashboardTab({
   const [checkoutItem, setCheckoutItem] = useState<any | null>(null);
   const [checkoutQty, setCheckoutQty] = useState<number>(1);
   const [checkoutDate, setCheckoutDate] = useState(todayStr);
-  const [checkoutDeductItno, setCheckoutDeductItno] = useState('');
+  const [checkoutDeductItems, setCheckoutDeductItems] = useState<DeductItemSelection[]>([]);
   const [checkoutCustomerName, setCheckoutCustomerName] = useState('');
   const [checkoutCustomerPhone, setCheckoutCustomerPhone] = useState('');
   const [checkoutPaymentMethod, setCheckoutPaymentMethod] = useState<'Cash' | 'Card' | 'Bank Transfer' | 'Credit'>('Cash');
@@ -139,7 +139,7 @@ export default function DashboardTab({
     setCheckoutItem(item);
     setCheckoutQty(1);
     setCheckoutDate(todayStr);
-    setCheckoutDeductItno('');
+    setCheckoutDeductItems([]);
     setCheckoutCustomerName('');
     setCheckoutCustomerPhone('');
     setCheckoutPaymentMethod('Cash');
@@ -157,11 +157,11 @@ export default function DashboardTab({
       return;
     }
     if (checkoutItem.isPrintout) {
-      if (checkoutDeductItno) {
-        const targetItem = items.find((it) => it.itno === checkoutDeductItno);
-        if (targetItem && checkoutQty > targetItem.availableQty) {
+      for (const d of checkoutDeductItems) {
+        const targetItem = items.find((it) => it.itno === d.itno);
+        if (targetItem && d.qty > targetItem.availableQty) {
           setCheckoutError(
-            `Cannot deduct ${checkoutQty} from ${targetItem.itno} (${targetItem.itemName}). Only ${targetItem.availableQty} available!`
+            `Cannot deduct ${d.qty} from ${targetItem.itno} (${targetItem.itemName}). Only ${targetItem.availableQty} available!`
           );
           return;
         }
@@ -190,7 +190,10 @@ export default function DashboardTab({
               qty: checkoutQty,
               actualPrice: checkoutItem.actualPrice || checkoutItem.unitPrice,
               unitPrice: checkoutItem.unitPrice,
-              deductFromItno: checkoutItem.isPrintout && checkoutDeductItno ? checkoutDeductItno : undefined,
+              deductItems:
+                checkoutItem.isPrintout && checkoutDeductItems.length > 0
+                  ? checkoutDeductItems.map((d) => ({ itno: d.itno, qty: d.qty }))
+                  : undefined,
             },
           ],
           customerName: checkoutCustomerName,
@@ -475,11 +478,15 @@ export default function DashboardTab({
                               <span className="font-mono text-rose-400 font-bold">-{it.qty}</span>
                               <span className="text-slate-200">{it.itemName}</span>
                               <span className="text-[10px] text-slate-500">(@ Rs. {it.unitPrice})</span>
-                              {it.deductFromItno && (
+                              {Array.isArray(it.deductItems) && it.deductItems.length > 0 ? (
+                                <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-fuchsia-500/15 text-fuchsia-300 border border-fuchsia-500/30">
+                                  from {it.deductItems.map((d: any) => `${d.itno} x${d.qty}`).join(', ')}
+                                </span>
+                              ) : it.deductFromItno ? (
                                 <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-fuchsia-500/15 text-fuchsia-300 border border-fuchsia-500/30">
                                   from {it.deductFromItno}
                                 </span>
-                              )}
+                              ) : null}
                             </div>
                           ))}
                         </div>
@@ -785,16 +792,16 @@ export default function DashboardTab({
                 </div>
               </div>
 
-              {/* Searchable Stock Deduction Item Selector for Printout items */}
+              {/* Searchable Multi-Item Stock Deduction Selector for Printout items */}
               {checkoutItem.isPrintout && (
                 <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/30">
                   <StockDeductPicker
                     items={items}
-                    value={checkoutDeductItno}
-                    onChange={(itno) => setCheckoutDeductItno(itno)}
-                    requiredQty={checkoutQty}
-                    label="Deduct Stock From Item (ITNO)"
-                    placeholder="Type code or name (e.g. 032 - A4 Paper Rim)..."
+                    selectedItems={checkoutDeductItems}
+                    onChangeSelected={setCheckoutDeductItems}
+                    defaultQty={checkoutQty}
+                    label="Deduct Stock From Item(s) (Multi-Select ITNO)"
+                    placeholder="Type code or name to add stock items (e.g. 032, 031)..."
                   />
                 </div>
               )}

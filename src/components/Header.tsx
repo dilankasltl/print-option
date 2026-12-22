@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Phone, MessageCircle, LogOut, Package, ShoppingCart, DollarSign, LayoutDashboard, ShieldCheck, Lock, KeyRound, BookOpen } from 'lucide-react';
+import { Phone, MessageCircle, LogOut, Package, ShoppingCart, DollarSign, LayoutDashboard, ShieldCheck, Lock, KeyRound, BookOpen, Receipt, TrendingUp } from 'lucide-react';
 
 interface HeaderProps {
   activeTab: string;
@@ -24,12 +24,16 @@ export default function Header({ activeTab, setActiveTab, adminUser, onLogout, o
         { id: 'credits', label: 'Loan Book', icon: BookOpen },
         { id: 'inventory', label: 'Stock Inventory', icon: Package },
         { id: 'cash-balance', label: 'Cash Balance', icon: DollarSign },
+        { id: 'petty-cash', label: 'Petty Cash', icon: Receipt },
+        { id: 'invest', label: 'Invest', icon: TrendingUp },
       ]
     : [
         { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
         { id: 'stock-out', label: 'Mark OUT / POS', icon: ShoppingCart },
         { id: 'credits', label: 'Loan Book', icon: BookOpen },
         { id: 'inventory', label: 'Stock (View)', icon: Package },
+        { id: 'petty-cash', label: 'Petty Cash', icon: Receipt },
+        { id: 'invest', label: 'Invest', icon: TrendingUp },
       ];
 
   return (

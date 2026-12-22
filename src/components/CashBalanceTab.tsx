@@ -20,6 +20,8 @@ import {
   ChevronRight,
   BookOpen,
   ArrowRight,
+  CheckCircle2,
+  Clock,
 } from 'lucide-react';
 
 interface CashBalanceTabProps {
@@ -32,6 +34,18 @@ interface ExpenseItem {
   amount: number;
   category: string;
   time: string;
+  status?: 'Pending' | 'Settled';
+  settledDate?: string;
+}
+
+interface PendingPettyItem {
+  id: string;
+  dateString: string;
+  description: string;
+  amount: number;
+  category: string;
+  time: string;
+  status: 'Pending' | 'Settled';
 }
 
 function getLocalTodayStr(): string {
@@ -83,6 +97,8 @@ export default function CashBalanceTab({ onNavigateToLoans }: CashBalanceTabProp
   const [newExpenseDesc, setNewExpenseDesc] = useState('');
   const [newExpenseAmount, setNewExpenseAmount] = useState<number>(0);
   const [newExpenseCategory, setNewExpenseCategory] = useState('Shop Supplies');
+  const [newExpenseStatus, setNewExpenseStatus] = useState<'Settled' | 'Pending'>('Settled');
+  const [allPendingExpenses, setAllPendingExpenses] = useState<PendingPettyItem[]>([]);
 
   // Week & Month Summary State
   const [summaryData, setSummaryData] = useState<any>(null);
@@ -133,9 +149,22 @@ export default function CashBalanceTab({ onNavigateToLoans }: CashBalanceTabProp
     }
   };
 
+  const loadPendingExpenses = async () => {
+    try {
+      const res = await fetch('/api/petty-expenses?status=Pending', { headers: getAuthHeaders() });
+      const data = await res.json();
+      if (data.success) {
+        setAllPendingExpenses(data.pendingExpenses || []);
+      }
+    } catch (err) {
+      console.error('Load pending expenses error:', err);
+    }
+  };
+
   useEffect(() => {
     if (viewMode === 'date') {
       loadDailyData(selectedDate);
+      loadPendingExpenses();
     }
   }, [selectedDate, viewMode]);
 
@@ -198,6 +227,7 @@ export default function CashBalanceTab({ onNavigateToLoans }: CashBalanceTabProp
       if (!res.ok) throw new Error(data.error || 'Failed to save');
 
       setSavedStatus(`Saved to Database (${new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })})`);
+      loadPendingExpenses();
     } catch (err: any) {
       console.error('Save error:', err);
       setSavedStatus('Failed to save');
@@ -217,6 +247,8 @@ export default function CashBalanceTab({ onNavigateToLoans }: CashBalanceTabProp
       amount: newExpenseAmount,
       category: newExpenseCategory,
       time: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
+      status: newExpenseStatus,
+      settledDate: newExpenseStatus === 'Settled' ? selectedDate : undefined,
     };
 
     const updatedExpenses = [...expenses, newItem];
@@ -225,6 +257,45 @@ export default function CashBalanceTab({ onNavigateToLoans }: CashBalanceTabProp
     setNewExpenseAmount(0);
 
     await saveCashData(undefined, updatedExpenses, undefined, undefined);
+  };
+
+  // Mark an expense settled or pending right inside Cash Balance
+  const handleToggleExpenseStatus = async (id: string, nextStatus: 'Pending' | 'Settled') => {
+    const updatedExpenses = expenses.map((it) =>
+      it.id === id
+        ? {
+            ...it,
+            status: nextStatus,
+            settledDate: nextStatus === 'Settled' ? todayStr : undefined,
+          }
+        : it
+    );
+    setExpenses(updatedExpenses);
+    await saveCashData(undefined, updatedExpenses, undefined, undefined);
+  };
+
+  // Settle any pending expense from another date right from Cash Balance
+  const handleSettleCrossDatePending = async (item: PendingPettyItem) => {
+    try {
+      const res = await fetch('/api/petty-expenses', {
+        method: 'PATCH',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({
+          dateString: item.dateString,
+          expenseId: item.id,
+          status: 'Settled',
+          settledDate: todayStr,
+        }),
+      });
+      if (res.ok) {
+        await loadPendingExpenses();
+        if (item.dateString === selectedDate) {
+          await loadDailyData(selectedDate);
+        }
+      }
+    } catch (err) {
+      console.error(err);
+    }
   };
 
   // Remove an expense & Immediately auto-save
@@ -252,8 +323,10 @@ export default function CashBalanceTab({ onNavigateToLoans }: CashBalanceTabProp
     setSelectedDate((prev) => addDaysToDateString(prev, deltaDays));
   };
 
-  // Calculations for Single Date
-  const totalExpenses = expenses.reduce((sum, it) => sum + (Number(it.amount) || 0), 0);
+  // Calculations for Single Date (Only Settled expenses deduct from drawer balance)
+  const settledExpensesList = expenses.filter((it) => it.status !== 'Pending');
+  const pendingInDateCount = expenses.filter((it) => it.status === 'Pending').length;
+  const totalExpenses = settledExpensesList.reduce((sum, it) => sum + (Number(it.amount) || 0), 0);
   const expectedClosingCash =
     Number(openingCash) + Number(cashSales) + Number(loanCashReceived) - totalExpenses;
   const counted = actualClosingCash !== '' ? Number(actualClosingCash) : null;
@@ -424,7 +497,7 @@ export default function CashBalanceTab({ onNavigateToLoans }: CashBalanceTabProp
             <div className="bg-gradient-to-br from-amber-950/30 to-slate-900 border border-amber-500/30 p-5 rounded-3xl shadow-lg relative">
               <div className="flex items-center justify-between text-slate-400 mb-2">
                 <span className="text-xs font-bold uppercase tracking-wider text-amber-400 flex items-center gap-1">
-                  <BookOpen className="w-3.5 h-3.5" /> 3. Loan Cash In
+                  <BookOpen className="w-3.5 h-3.5" /> 3. Loan Collections
                 </span>
                 <ArrowUpRight className="w-4 h-4 text-amber-400" />
               </div>
@@ -432,7 +505,7 @@ export default function CashBalanceTab({ onNavigateToLoans }: CashBalanceTabProp
                 + Rs. {Number(loanCashReceived).toLocaleString('en-US', { minimumFractionDigits: 2 })}
               </p>
               <p className="text-[10px] text-amber-300/80 mt-2">
-                Loan advances &amp; settlements (Cash)
+                Loan advances &amp; settlements (Cash, Card, Transfer)
               </p>
             </div>
 
@@ -440,7 +513,7 @@ export default function CashBalanceTab({ onNavigateToLoans }: CashBalanceTabProp
             <div className="bg-slate-900/80 border border-slate-800 p-5 rounded-3xl shadow-lg relative">
               <div className="flex items-center justify-between text-slate-400 mb-2">
                 <span className="text-xs font-bold uppercase tracking-wider text-rose-400 flex items-center gap-1">
-                  <ArrowDownRight className="w-3.5 h-3.5" /> 4. Petty Expenses
+                  <ArrowDownRight className="w-3.5 h-3.5" /> 4. Settled Expenses
                 </span>
                 <Receipt className="w-4 h-4 text-rose-400" />
               </div>
@@ -448,7 +521,7 @@ export default function CashBalanceTab({ onNavigateToLoans }: CashBalanceTabProp
                 - Rs. {totalExpenses.toLocaleString('en-US', { minimumFractionDigits: 2 })}
               </p>
               <p className="text-[10px] text-slate-500 mt-2">
-                {expenses.length} petty cash items saved
+                {settledExpensesList.length} settled{pendingInDateCount > 0 ? ` • ${pendingInDateCount} pending` : ''}
               </p>
             </div>
 
@@ -485,11 +558,11 @@ export default function CashBalanceTab({ onNavigateToLoans }: CashBalanceTabProp
               </div>
 
               {/* Add Expense Form */}
-              <form onSubmit={handleAddExpense} className="grid grid-cols-1 sm:grid-cols-12 gap-3 pt-1">
-                <div className="sm:col-span-5">
+              <form onSubmit={handleAddExpense} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 pt-1">
+                <div className="sm:col-span-4">
                   <input
                     type="text"
-                    placeholder="Description (e.g. Tea, Paper Roll, Courier)"
+                    placeholder="Description (e.g. Tea, Courier)"
                     value={newExpenseDesc}
                     onChange={(e) => setNewExpenseDesc(e.target.value)}
                     required
@@ -497,20 +570,20 @@ export default function CashBalanceTab({ onNavigateToLoans }: CashBalanceTabProp
                   />
                 </div>
 
-                <div className="sm:col-span-3">
+                <div className="sm:col-span-2">
                   <input
                     type="number"
                     step="0.01"
                     min="0.01"
-                    placeholder="Amount (LKR)"
+                    placeholder="Amount"
                     value={newExpenseAmount || ''}
                     onChange={(e) => setNewExpenseAmount(Number(e.target.value))}
                     required
-                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono text-xs focus:ring-1 focus:ring-sky-500 focus:outline-none"
+                    className="w-full px-2.5 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono text-xs focus:ring-1 focus:ring-sky-500 focus:outline-none"
                   />
                 </div>
 
-                <div className="sm:col-span-4 flex items-center gap-2">
+                <div className="sm:col-span-3">
                   <select
                     value={newExpenseCategory}
                     onChange={(e) => setNewExpenseCategory(e.target.value)}
@@ -523,6 +596,17 @@ export default function CashBalanceTab({ onNavigateToLoans }: CashBalanceTabProp
                     <option value="Utilities">Utilities</option>
                     <option value="Other">Other</option>
                   </select>
+                </div>
+
+                <div className="sm:col-span-3 flex items-center gap-1.5">
+                  <select
+                    value={newExpenseStatus}
+                    onChange={(e) => setNewExpenseStatus(e.target.value as 'Settled' | 'Pending')}
+                    className="w-full px-2 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white text-xs focus:ring-1 focus:ring-sky-500 focus:outline-none"
+                  >
+                    <option value="Settled">Settled</option>
+                    <option value="Pending">Pending</option>
+                  </select>
                   <button
                     type="submit"
                     className="p-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white shrink-0 shadow-md shadow-rose-600/30"
@@ -533,7 +617,7 @@ export default function CashBalanceTab({ onNavigateToLoans }: CashBalanceTabProp
                 </div>
               </form>
 
-              {/* Expenses List */}
+              {/* Expenses List for Selected Date */}
               <div className="border border-slate-800 rounded-2xl bg-slate-950/60 overflow-hidden">
                 {expenses.length === 0 ? (
                   <p className="p-6 text-center text-xs text-slate-500">
@@ -541,31 +625,111 @@ export default function CashBalanceTab({ onNavigateToLoans }: CashBalanceTabProp
                   </p>
                 ) : (
                   <div className="divide-y divide-slate-800/80 text-xs">
-                    {expenses.map((item) => (
-                      <div key={item.id} className="p-3 flex items-center justify-between">
-                        <div>
-                          <p className="font-semibold text-white">{item.description}</p>
-                          <p className="text-[10px] text-slate-400">
-                            {item.category} &bull; {item.time}
-                          </p>
+                    {expenses.map((item) => {
+                      const isPending = item.status === 'Pending';
+                      return (
+                        <div key={item.id} className="p-3 flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <p className="font-semibold text-white">{item.description}</p>
+                              <span
+                                className={`px-1.5 py-0.2 rounded-full text-[9px] font-bold border ${
+                                  isPending
+                                    ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                                    : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                                }`}
+                              >
+                                {isPending ? 'Pending' : 'Settled'}
+                              </span>
+                            </div>
+                            <p className="text-[10px] text-slate-400">
+                              {selectedDate} &bull; {item.category} &bull; {item.time}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span
+                              className={`font-mono font-bold ${
+                                isPending ? 'text-amber-300' : 'text-rose-400'
+                              }`}
+                            >
+                              {isPending ? '' : '- '}Rs. {Number(item.amount).toFixed(2)}
+                            </span>
+                            {isPending && (
+                              <button
+                                type="button"
+                                onClick={() => handleToggleExpenseStatus(item.id, 'Settled')}
+                                className="px-2 py-1 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/40 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold flex items-center gap-1"
+                                title="Mark as Settled"
+                              >
+                                <CheckCircle2 className="w-3 h-3" />
+                                <span>Settle</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveExpense(item.id)}
+                              className="p-1 text-slate-500 hover:text-rose-400"
+                              title="Remove"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         </div>
-                        <div className="flex items-center gap-3">
-                          <span className="font-mono font-bold text-rose-400">
-                            - Rs. {Number(item.amount).toFixed(2)}
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Pending Expenses Across All Dates */}
+              {allPendingExpenses.length > 0 && (
+                <div className="border border-amber-500/30 rounded-2xl bg-amber-950/20 p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
+                      <Clock className="w-3.5 h-3.5" />
+                      All Pending Petty Expenses ({allPendingExpenses.length})
+                    </span>
+                    <span className="font-mono text-xs font-bold text-amber-300">
+                      Rs.{' '}
+                      {allPendingExpenses
+                        .reduce((s, e) => s + (Number(e.amount) || 0), 0)
+                        .toFixed(2)}
+                    </span>
+                  </div>
+                  <div className="divide-y divide-amber-500/15 max-h-44 overflow-y-auto pr-1 text-xs">
+                    {allPendingExpenses.map((p) => (
+                      <div
+                        key={`${p.dateString}-${p.id}`}
+                        className="py-2 flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-mono text-[10px] px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 font-bold">
+                              {p.dateString}
+                            </span>
+                            <span className="font-semibold text-white truncate">
+                              {p.description}
+                            </span>
+                          </div>
+                          <p className="text-[10px] text-slate-400">{p.category}</p>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="font-mono font-bold text-amber-300">
+                            Rs. {Number(p.amount).toFixed(2)}
                           </span>
                           <button
-                            onClick={() => handleRemoveExpense(item.id)}
-                            className="p-1 text-slate-500 hover:text-rose-400"
-                            title="Remove"
+                            type="button"
+                            onClick={() => handleSettleCrossDatePending(p)}
+                            className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-bold"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            Settle
                           </button>
                         </div>
                       </div>
                     ))}
                   </div>
-                )}
-              </div>
+                </div>
+              )}
             </div>
 
             {/* Right: Actual Drawer Count & Reconcile Verification */}
@@ -672,7 +836,7 @@ export default function CashBalanceTab({ onNavigateToLoans }: CashBalanceTabProp
                   <span>Loan Book Activity on {selectedDate}</span>
                 </h3>
                 <p className="text-[11px] text-slate-400 mt-0.5">
-                  Cash payments received from Loan customers automatically add to Expected in Drawer.
+                  Cash, Card &amp; Bank Transfer payments received from Loan customers automatically add to Expected Balance.
                 </p>
               </div>
               {onNavigateToLoans && (
@@ -695,7 +859,7 @@ export default function CashBalanceTab({ onNavigateToLoans }: CashBalanceTabProp
                     Loan Payments Received ({loanActivity.collections.length})
                   </span>
                   <span className="font-mono text-xs font-bold text-emerald-400">
-                    Cash: +Rs. {Number(loanCashReceived).toFixed(2)}
+                    Total: +Rs. {Number(loanCashReceived).toFixed(2)}
                   </span>
                 </div>
 
@@ -729,10 +893,12 @@ export default function CashBalanceTab({ onNavigateToLoans }: CashBalanceTabProp
                             className={`text-[10px] px-1.5 py-0.2 rounded ${
                               c.paymentMethod === 'Cash'
                                 ? 'bg-amber-500/20 text-amber-300'
-                                : 'bg-slate-800 text-slate-400'
+                                : c.paymentMethod === 'Card'
+                                ? 'bg-sky-500/20 text-sky-300'
+                                : 'bg-emerald-500/20 text-emerald-300'
                             }`}
                           >
-                            {c.paymentMethod} {c.paymentMethod === 'Cash' ? '(In Drawer)' : ''}
+                            {c.paymentMethod} (Added to Balance)
                           </span>
                         </div>
                       </div>

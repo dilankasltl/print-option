@@ -8,6 +8,8 @@ import DashboardTab from '@/components/DashboardTab';
 import StockOutTab from '@/components/StockOutTab';
 import InventoryTab from '@/components/InventoryTab';
 import CashBalanceTab from '@/components/CashBalanceTab';
+import PettyCashTab from '@/components/PettyCashTab';
+import InvestTab from '@/components/InvestTab';
 import CreditTab from '@/components/CreditTab';
 import BillModal from '@/components/BillModal';
 import SplashScreen from '@/components/SplashScreen';
@@ -164,6 +166,10 @@ export default function Home() {
             {activeTab === 'cash-balance' && (
               <CashBalanceTab onNavigateToLoans={() => setActiveTab('credits')} />
             )}
+
+            {activeTab === 'petty-cash' && <PettyCashTab />}
+
+            {activeTab === 'invest' && <InvestTab />}
           </div>
         )}
       </main>

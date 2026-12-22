@@ -13,7 +13,7 @@ export async function getDateCashTotals(dateString: string) {
       {
         $match: {
           'payments.dateString': dateString,
-          'payments.paymentMethod': 'Cash',
+          'payments.paymentMethod': { $in: ['Cash', 'Card', 'Bank Transfer'] },
         },
       },
       { $group: { _id: null, total: { $sum: '$payments.amount' } } },
@@ -51,20 +51,26 @@ export async function syncCashBalanceForDate(
     return record;
   }
 
+  const settledExpenses = (record.expenses || [])
+    .filter((item) => item.status !== 'Pending')
+    .reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+
   const expectedClosingCash =
     (record.openingCash || 0) +
     cashSales +
     loanCashReceived -
-    (record.totalExpenses || 0);
+    settledExpenses;
 
   const needsSave =
     record.cashSales !== cashSales ||
     (record.loanCashReceived || 0) !== loanCashReceived ||
+    (record.totalExpenses || 0) !== settledExpenses ||
     record.expectedClosingCash !== expectedClosingCash;
 
   if (needsSave) {
     record.cashSales = cashSales;
     record.loanCashReceived = loanCashReceived;
+    record.totalExpenses = settledExpenses;
     record.expectedClosingCash = expectedClosingCash;
     if (record.actualClosingCash !== undefined) {
       record.difference = record.actualClosingCash - expectedClosingCash;

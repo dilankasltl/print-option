@@ -61,9 +61,7 @@ export async function PATCH(
       record.status =
         record.balanceAmount <= 0 ? 'Settled' : record.paidAmount > 0 ? 'Partial' : 'Pending';
 
-      if (paymentMethod === 'Cash') {
-        paymentDateSynced = payDate;
-      }
+      paymentDateSynced = payDate;
     }
 
     if (customerPhone !== undefined) record.customerPhone = String(customerPhone).trim();
@@ -115,7 +113,16 @@ export async function DELETE(
     if (record.stockDeducted && Array.isArray(record.items) && record.items.length > 0) {
       for (const item of record.items) {
         if (item.isPrintout) {
-          if (item.deductFromItno) {
+          if (Array.isArray(item.deductItems) && item.deductItems.length > 0) {
+            for (const d of item.deductItems) {
+              if (d.itno && d.qty > 0) {
+                await Item.updateOne(
+                  { itno: d.itno },
+                  { $inc: { availableQty: d.qty } }
+                );
+              }
+            }
+          } else if (item.deductFromItno) {
             await Item.updateOne(
               { itno: item.deductFromItno },
               { $inc: { availableQty: item.qty } }
@@ -136,7 +143,7 @@ export async function DELETE(
     const affectedCashDates = new Set<string>();
     if (Array.isArray(record.payments)) {
       for (const p of record.payments) {
-        if (p.paymentMethod === 'Cash' && p.dateString) {
+        if (p.dateString) {
           affectedCashDates.add(p.dateString);
         }
       }
