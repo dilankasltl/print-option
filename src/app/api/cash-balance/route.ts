@@ -472,7 +472,7 @@ export async function POST(req: NextRequest) {
       prevExpected !== null && !isManualOpening
         ? prevExpected
         : openingCash !== undefined
-        ? Math.max(0, Number(openingCash))
+        ? Number(openingCash) || 0
         : 0;
 
     // Pending expenses count in Petty Cash Expenses

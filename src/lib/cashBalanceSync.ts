@@ -65,31 +65,23 @@ export async function getDateCashTotals(dateString: string) {
 }
 
 /**
- * Computes the running Expected Closing Drawer from all CashBalance records strictly before targetDate.
+ * Reads the immediately preceding CashBalance record strictly before targetDate
+ * and returns its Expected Drawer (opening + cashSales + loanCashReceived - pendingExpenses).
  * Returns null if there are no prior records.
  */
 export async function getPreviousDayExpectedDrawer(targetDate: string): Promise<number | null> {
-  const priorDocs = await CashBalance.find({ dateString: { $lt: targetDate } })
-    .sort({ dateString: 1 })
+  const lastDoc = await CashBalance.findOne({ dateString: { $lt: targetDate } })
+    .sort({ dateString: -1 })
     .lean();
 
-  if (!priorDocs || priorDocs.length === 0) return null;
+  if (!lastDoc) return null;
 
-  let prevExpected: number | null = null;
-  for (const doc of priorDocs) {
-    const opening: number =
-      prevExpected !== null && !doc.openingCashManual
-        ? prevExpected
-        : Number(doc.openingCash) || 0;
-    const pendingExp = sumPendingExpenses(doc.expenses as IExpense[]);
-    prevExpected =
-      opening +
-      (Number(doc.cashSales) || 0) +
-      (Number(doc.loanCashReceived) || 0) -
-      pendingExp;
-  }
+  const opening = Number(lastDoc.openingCash) || 0;
+  const sales = Number(lastDoc.cashSales) || 0;
+  const loans = Number(lastDoc.loanCashReceived) || 0;
+  const pendingExp = sumPendingExpenses(lastDoc.expenses as IExpense[]);
 
-  return prevExpected;
+  return opening + sales + loans - pendingExp;
 }
 
 /**

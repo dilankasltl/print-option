@@ -154,6 +154,8 @@ export default function CashBalanceTab({ onNavigateToLoans }: CashBalanceTabProp
           });
         }
         setSavedStatus(`Saved for ${dateStr}`);
+      } else {
+        setSavedStatus(data.error || 'Error loading');
       }
     } catch (err) {
       console.error(err);
@@ -197,6 +199,8 @@ export default function CashBalanceTab({ onNavigateToLoans }: CashBalanceTabProp
       const data = await res.json();
       if (data.success) {
         setSummaryData(data);
+      } else {
+        setSummaryData(null);
       }
     } catch (err) {
       console.error(err);

@@ -54,7 +54,6 @@ const CashBalanceSchema = new Schema<ICashBalance>(
     openingCash: {
       type: Number,
       default: 0,
-      min: 0,
     },
     openingCashManual: {
       type: Boolean,
