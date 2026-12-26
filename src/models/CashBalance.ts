@@ -13,6 +13,7 @@ export interface IExpense {
 export interface ICashBalance extends Document {
   dateString: string; // YYYY-MM-DD
   openingCash: number;
+  openingCashManual?: boolean;
   cashSales: number;
   loanCashReceived?: number;
   expenses: IExpense[];
@@ -35,7 +36,7 @@ const ExpenseSchema = new Schema<IExpense>(
     status: {
       type: String,
       enum: ['Pending', 'Settled'],
-      default: 'Settled',
+      default: 'Pending',
     },
     settledDate: { type: String },
   },
@@ -54,6 +55,10 @@ const CashBalanceSchema = new Schema<ICashBalance>(
       type: Number,
       default: 0,
       min: 0,
+    },
+    openingCashManual: {
+      type: Boolean,
+      default: false,
     },
     cashSales: {
       type: Number,

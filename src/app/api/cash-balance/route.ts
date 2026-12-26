@@ -1,9 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/mongodb';
-import CashBalance from '@/models/CashBalance';
+import CashBalance, { IExpense } from '@/models/CashBalance';
 import StockOut from '@/models/StockOut';
 import CreditRecord from '@/models/CreditRecord';
-import { getDateCashTotals } from '@/lib/cashBalanceSync';
+import {
+  getDateCashTotals,
+  getPreviousDayExpectedDrawer,
+  sumPendingExpenses,
+  syncCashBalanceForDate,
+} from '@/lib/cashBalanceSync';
 
 export async function GET(req: NextRequest) {
   try {
@@ -45,62 +50,98 @@ export async function GET(req: NextRequest) {
         startDateStr = allDaysInRange[0];
         endDateStr = allDaysInRange[6];
       } else {
-        // Month: YYYY-MM-01 to YYYY-MM-(lastDay)
         const [y, m] = queryMonth.split('-').map(Number);
         const lastDay = new Date(y, m, 0).getDate();
         startDateStr = `${queryMonth}-01`;
         endDateStr = `${queryMonth}-${String(lastDay).padStart(2, '0')}`;
       }
 
-      // Fetch CashBalance records, POS Cash Sales, and Loan Cash Collections in parallel
-      const [balances, cashSalesByDay, loanCashByDay, loansIssuedByDay] =
-        await Promise.all([
-          CashBalance.find({
-            dateString: { $gte: startDateStr, $lte: endDateStr },
-          }).lean(),
-          StockOut.aggregate([
-            {
-              $match: {
-                dateString: { $gte: startDateStr, $lte: endDateStr },
-                paymentMethod: 'Cash',
+      const [
+        balances,
+        cashSalesByDay,
+        settledPettyByDay,
+        loanCashByDay,
+        loansIssuedByDay,
+        priorExpected,
+      ] = await Promise.all([
+        CashBalance.find({
+          dateString: { $gte: startDateStr, $lte: endDateStr },
+        }).lean(),
+        StockOut.aggregate([
+          {
+            $match: {
+              dateString: { $gte: startDateStr, $lte: endDateStr },
+              paymentMethod: 'Cash',
+            },
+          },
+          {
+            $group: {
+              _id: '$dateString',
+              totalCashSales: { $sum: '$netAmount' },
+            },
+          },
+        ]),
+        CashBalance.aggregate([
+          { $unwind: '$expenses' },
+          { $match: { 'expenses.status': 'Settled' } },
+          {
+            $addFields: {
+              effectiveDate: {
+                $cond: [
+                  {
+                    $and: [
+                      { $ne: ['$expenses.settledDate', null] },
+                      { $ne: ['$expenses.settledDate', ''] },
+                    ],
+                  },
+                  '$expenses.settledDate',
+                  '$dateString',
+                ],
               },
             },
-            {
-              $group: {
-                _id: '$dateString',
-                totalCashSales: { $sum: '$netAmount' },
-              },
+          },
+          {
+            $match: {
+              effectiveDate: { $gte: startDateStr, $lte: endDateStr },
             },
-          ]),
-          CreditRecord.aggregate([
-            { $unwind: '$payments' },
-            {
-              $match: {
-                'payments.dateString': { $gte: startDateStr, $lte: endDateStr },
-                'payments.paymentMethod': { $in: ['Cash', 'Card', 'Bank Transfer'] },
-              },
+          },
+          {
+            $group: {
+              _id: '$effectiveDate',
+              totalSettledPetty: { $sum: '$expenses.amount' },
             },
-            {
-              $group: {
-                _id: '$payments.dateString',
-                totalLoanCash: { $sum: '$payments.amount' },
-              },
+          },
+        ]),
+        CreditRecord.aggregate([
+          { $unwind: '$payments' },
+          {
+            $match: {
+              'payments.dateString': { $gte: startDateStr, $lte: endDateStr },
+              'payments.paymentMethod': { $in: ['Cash', 'Card', 'Bank Transfer'] },
             },
-          ]),
-          CreditRecord.aggregate([
-            {
-              $match: {
-                dateString: { $gte: startDateStr, $lte: endDateStr },
-              },
+          },
+          {
+            $group: {
+              _id: '$payments.dateString',
+              totalLoanCash: { $sum: '$payments.amount' },
             },
-            {
-              $group: {
-                _id: '$dateString',
-                totalLoansIssued: { $sum: '$totalAmount' },
-              },
+          },
+        ]),
+        CreditRecord.aggregate([
+          {
+            $match: {
+              dateString: { $gte: startDateStr, $lte: endDateStr },
             },
-          ]),
-        ]);
+          },
+          {
+            $group: {
+              _id: '$dateString',
+              totalLoansIssued: { $sum: '$totalAmount' },
+            },
+          },
+        ]),
+        getPreviousDayExpectedDrawer(startDateStr),
+      ]);
 
       const balanceMap: Record<string, any> = {};
       balances.forEach((b) => {
@@ -110,6 +151,11 @@ export async function GET(req: NextRequest) {
       const salesMap: Record<string, number> = {};
       cashSalesByDay.forEach((s) => {
         salesMap[s._id] = s.totalCashSales;
+      });
+
+      const settledPettyMap: Record<string, number> = {};
+      settledPettyByDay.forEach((p) => {
+        settledPettyMap[p._id] = p.totalSettledPetty;
       });
 
       const loanCashMap: Record<string, number> = {};
@@ -122,7 +168,6 @@ export async function GET(req: NextRequest) {
         loansIssuedMap[l._id] = l.totalLoansIssued;
       });
 
-      // Determine date list to return
       let targetDates: string[] = [];
       if (period === 'week') {
         targetDates = allDaysInRange;
@@ -130,6 +175,7 @@ export async function GET(req: NextRequest) {
         const dateSet = new Set<string>();
         balances.forEach((b) => dateSet.add(b.dateString));
         cashSalesByDay.forEach((s) => dateSet.add(s._id));
+        settledPettyByDay.forEach((p) => dateSet.add(p._id));
         loanCashByDay.forEach((l) => dateSet.add(l._id));
         targetDates = Array.from(dateSet).sort();
       }
@@ -138,25 +184,34 @@ export async function GET(req: NextRequest) {
       let totalLoanCash = 0;
       let totalExpenses = 0;
       let totalLoansIssued = 0;
+      let runningExpected: number | null = priorExpected;
 
       const dailyBreakdown = targetDates.map((dateStr) => {
         const b = balanceMap[dateStr];
-        const daySales =
-          salesMap[dateStr] !== undefined
-            ? salesMap[dateStr]
-            : b
-            ? b.cashSales || 0
-            : 0;
+        const posSales = salesMap[dateStr] || 0;
+        const settledPetty = settledPettyMap[dateStr] || 0;
+        const daySales = posSales + settledPetty;
+
         const dayLoanCash =
           loanCashMap[dateStr] !== undefined
             ? loanCashMap[dateStr]
             : b
             ? b.loanCashReceived || 0
             : 0;
-        const dayExpenses = b ? b.totalExpenses || 0 : 0;
-        const dayOpening = b ? b.openingCash || 0 : 0;
+        const dayExpenses = b
+          ? sumPendingExpenses(b.expenses as IExpense[])
+          : 0;
+
+        const dayOpening =
+          runningExpected !== null && !b?.openingCashManual
+            ? runningExpected
+            : b
+            ? b.openingCash || 0
+            : 0;
+
         const dayLoansIssued = loansIssuedMap[dateStr] || 0;
         const expected = dayOpening + daySales + dayLoanCash - dayExpenses;
+        runningExpected = expected;
 
         totalSales += daySales;
         totalLoanCash += dayLoanCash;
@@ -180,9 +235,13 @@ export async function GET(req: NextRequest) {
           totalExpenses: dayExpenses,
           expectedClosingCash: expected,
           actualClosingCash: b?.actualClosingCash,
-          difference: b?.actualClosingCash !== undefined ? b.actualClosingCash - expected : b?.difference,
+          difference:
+            b?.actualClosingCash !== undefined
+              ? b.actualClosingCash - expected
+              : b?.difference,
           expenseCount: b?.expenses?.length || 0,
-          hasRecord: !!b || daySales > 0 || dayLoanCash > 0,
+          hasRecord:
+            !!b || daySales > 0 || dayLoanCash > 0 || settledPetty > 0,
         };
       });
 
@@ -208,17 +267,18 @@ export async function GET(req: NextRequest) {
     // 2. SINGLE DATE-WISE CASH BALANCE + LOAN BOOK ACTIVITY
     const dateString = searchParams.get('date') || today;
 
-    const [{ cashSales: computedCashSales, loanCashReceived: computedLoanCash }, loanRecordsForDate] =
-      await Promise.all([
-        getDateCashTotals(dateString),
-        CreditRecord.find({
-          $or: [{ dateString }, { 'payments.dateString': dateString }],
-        })
-          .sort({ createdAt: -1 })
-          .lean(),
-      ]);
+    const [totals, prevExpected, loanRecordsForDate] = await Promise.all([
+      getDateCashTotals(dateString),
+      getPreviousDayExpectedDrawer(dateString),
+      CreditRecord.find({
+        $or: [{ dateString }, { 'payments.dateString': dateString }],
+      })
+        .sort({ createdAt: -1 })
+        .lean(),
+    ]);
 
-    // Extract Loan Book payments collected on this specific date
+    const { cashSales: computedCashSales, posCashSales, settledPettyCash, loanCashReceived: computedLoanCash } = totals;
+
     const loanCollections: Array<{
       creditId: string;
       customerName: string;
@@ -285,34 +345,40 @@ export async function GET(req: NextRequest) {
     let record = await CashBalance.findOne({ dateString });
 
     if (!record) {
+      const initialOpening = prevExpected !== null ? prevExpected : 0;
       record = await CashBalance.create({
         dateString,
-        openingCash: 0,
+        openingCash: initialOpening,
+        openingCashManual: false,
         cashSales: computedCashSales,
         loanCashReceived: computedLoanCash,
         expenses: [],
         totalExpenses: 0,
-        expectedClosingCash: computedCashSales + computedLoanCash,
+        expectedClosingCash: initialOpening + computedCashSales + computedLoanCash,
       });
     } else {
-      const settledExpenses = (record.expenses || [])
-        .filter((item) => item.status !== 'Pending')
-        .reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+      const effectiveOpening =
+        prevExpected !== null && !record.openingCashManual
+          ? prevExpected
+          : record.openingCash || 0;
+      const pendingExpenses = sumPendingExpenses(record.expenses);
       const expected =
-        (record.openingCash || 0) +
+        effectiveOpening +
         computedCashSales +
         computedLoanCash -
-        settledExpenses;
+        pendingExpenses;
 
       if (
+        record.openingCash !== effectiveOpening ||
         record.cashSales !== computedCashSales ||
         (record.loanCashReceived || 0) !== computedLoanCash ||
-        (record.totalExpenses || 0) !== settledExpenses ||
+        (record.totalExpenses || 0) !== pendingExpenses ||
         record.expectedClosingCash !== expected
       ) {
+        record.openingCash = effectiveOpening;
         record.cashSales = computedCashSales;
         record.loanCashReceived = computedLoanCash;
-        record.totalExpenses = settledExpenses;
+        record.totalExpenses = pendingExpenses;
         record.expectedClosingCash = expected;
         if (record.actualClosingCash !== undefined) {
           record.difference = record.actualClosingCash - record.expectedClosingCash;
@@ -324,6 +390,11 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       success: true,
       data: record,
+      meta: {
+        posCashSales,
+        settledPettyCash,
+        prevExpectedDrawer: prevExpected,
+      },
       loanActivity: {
         collections: loanCollections,
         loansIssued: loansIssuedToday,
@@ -346,6 +417,7 @@ export async function POST(req: NextRequest) {
     const {
       dateString,
       openingCash,
+      openingCashManual,
       expenses,
       actualClosingCash,
       notes,
@@ -360,8 +432,15 @@ export async function POST(req: NextRequest) {
 
     await connectToDatabase();
 
-    // Recompute cash sales & loan book cash collections for this date
-    const { cashSales, loanCashReceived } = await getDateCashTotals(dateString);
+    const prevRecord = await CashBalance.findOne({ dateString });
+    const oldSettledDates = new Set<string>();
+    if (prevRecord && Array.isArray(prevRecord.expenses)) {
+      for (const e of prevRecord.expenses) {
+        if (e.status === 'Settled' && e.settledDate) {
+          oldSettledDates.add(e.settledDate);
+        }
+      }
+    }
 
     const normalizedExpenses = Array.isArray(expenses)
       ? expenses.map((item: any) => ({
@@ -370,52 +449,82 @@ export async function POST(req: NextRequest) {
           amount: Number(item.amount) || 0,
           category: String(item.category || 'General'),
           time: String(item.time || ''),
-          status: item.status === 'Pending' ? 'Pending' : 'Settled',
-          settledDate: item.settledDate ? String(item.settledDate) : undefined,
+          status: item.status === 'Settled' ? ('Settled' as const) : ('Pending' as const),
+          settledDate:
+            item.status === 'Settled'
+              ? String(item.settledDate || dateString)
+              : undefined,
         }))
       : [];
 
-    const totalExpenses = normalizedExpenses
-      .filter((item) => item.status !== 'Pending')
-      .reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+    const prevExpected = await getPreviousDayExpectedDrawer(dateString);
+
+    let isManualOpening =
+      openingCashManual !== undefined
+        ? Boolean(openingCashManual)
+        : Boolean(prevRecord?.openingCashManual);
+
+    if (openingCashManual === false) {
+      isManualOpening = false;
+    }
 
     const currentOpening =
-      openingCash !== undefined ? Math.max(0, Number(openingCash)) : 0;
-    const expectedClosingCash =
-      currentOpening + cashSales + loanCashReceived - totalExpenses;
-    const diff =
-      actualClosingCash !== undefined &&
-      actualClosingCash !== null &&
-      actualClosingCash !== ''
-        ? Number(actualClosingCash) - expectedClosingCash
-        : undefined;
+      prevExpected !== null && !isManualOpening
+        ? prevExpected
+        : openingCash !== undefined
+        ? Math.max(0, Number(openingCash))
+        : 0;
 
-    const record = await CashBalance.findOneAndUpdate(
+    // Pending expenses count in Petty Cash Expenses
+    const totalExpenses = normalizedExpenses
+      .filter((item) => item.status !== 'Settled')
+      .reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+
+    // Save record first so settled expenses inside normalizedExpenses are included in getDateCashTotals
+    const saved = await CashBalance.findOneAndUpdate(
       { dateString },
       {
         dateString,
         openingCash: currentOpening,
-        cashSales,
-        loanCashReceived,
+        openingCashManual: isManualOpening,
         expenses: normalizedExpenses,
         totalExpenses,
-        expectedClosingCash,
         actualClosingCash:
           actualClosingCash !== undefined &&
           actualClosingCash !== null &&
           actualClosingCash !== ''
             ? Number(actualClosingCash)
             : undefined,
-        difference: diff,
         notes: notes !== undefined ? String(notes).trim() : undefined,
       },
       { upsert: true, new: true, runValidators: true }
     );
 
+    // Recompute totals (including settled petty cash on this date and any affected dates)
+    const synced = await syncCashBalanceForDate(dateString, true);
+
+    for (const e of normalizedExpenses) {
+      if (e.status === 'Settled' && e.settledDate && e.settledDate !== dateString) {
+        await syncCashBalanceForDate(e.settledDate, true);
+      }
+    }
+    for (const oldDate of Array.from(oldSettledDates)) {
+      if (oldDate !== dateString) {
+        await syncCashBalanceForDate(oldDate, false);
+      }
+    }
+
+    const totals = await getDateCashTotals(dateString);
+
     return NextResponse.json({
       success: true,
       message: 'Cash balance saved successfully',
-      data: record,
+      data: synced || saved,
+      meta: {
+        posCashSales: totals.posCashSales,
+        settledPettyCash: totals.settledPettyCash,
+        prevExpectedDrawer: prevExpected,
+      },
     });
   } catch (error: any) {
     console.error('Update cash balance error:', error);

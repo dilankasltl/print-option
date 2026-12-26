@@ -180,7 +180,7 @@ export default function PettyCashTab() {
             <span>Petty Cash / Daily Expenses</span>
           </h2>
           <p className="text-xs sm:text-sm text-slate-400 mt-1">
-            Track pending &amp; settled daily expenses with dates. Settling an expense updates Cash Balance automatically.
+            Pending items count under Petty Cash Expenses; Settled items automatically add to Cash Sales.
           </p>
         </div>
 
@@ -204,7 +204,7 @@ export default function PettyCashTab() {
             Rs. {Number(summary.pendingTotal || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
           </p>
           <p className="text-[11px] text-amber-200/70 mt-1">
-            Awaiting settlement across all dates
+            Included in Petty Cash Expenses
           </p>
         </div>
 
@@ -216,7 +216,7 @@ export default function PettyCashTab() {
             Rs. {Number(summary.settledTotal || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
           </p>
           <p className="text-[11px] text-emerald-200/70 mt-1">
-            Deducted in Daily Cash Balance
+            Added to Cash Sales in Cash Balance
           </p>
         </div>
 

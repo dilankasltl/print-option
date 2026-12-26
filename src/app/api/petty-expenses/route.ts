@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/mongodb';
 import CashBalance from '@/models/CashBalance';
-import { getDateCashTotals } from '@/lib/cashBalanceSync';
+import { syncCashBalanceForDate } from '@/lib/cashBalanceSync';
 
 export async function GET(req: NextRequest) {
   try {
@@ -29,7 +29,7 @@ export async function GET(req: NextRequest) {
       if (!Array.isArray(doc.expenses)) continue;
       for (const exp of doc.expenses) {
         const expStatus: 'Pending' | 'Settled' =
-          exp.status === 'Pending' ? 'Pending' : 'Settled';
+          exp.status === 'Settled' ? 'Settled' : 'Pending';
         allExpenses.push({
           id: exp.id,
           dateString: doc.dateString,
@@ -102,12 +102,14 @@ export async function POST(req: NextRequest) {
     }
 
     const cleanStatus: 'Pending' | 'Settled' =
-      status === 'Pending' ? 'Pending' : 'Settled';
+      status === 'Settled' ? 'Settled' : 'Pending';
 
     await connectToDatabase();
 
-    const { cashSales, loanCashReceived } = await getDateCashTotals(dateString);
     let record = await CashBalance.findOne({ dateString });
+    if (!record) {
+      record = await syncCashBalanceForDate(dateString, true);
+    }
 
     const newItem = {
       id: `exp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -119,37 +121,21 @@ export async function POST(req: NextRequest) {
       settledDate: cleanStatus === 'Settled' ? dateString : undefined,
     };
 
-    if (!record) {
-      const settledTotal = cleanStatus === 'Settled' ? amt : 0;
-      record = await CashBalance.create({
-        dateString,
-        openingCash: 0,
-        cashSales,
-        loanCashReceived,
-        expenses: [newItem],
-        totalExpenses: settledTotal,
-        expectedClosingCash: cashSales + loanCashReceived - settledTotal,
-      });
-    } else {
+    if (record) {
       record.expenses.push(newItem);
-      const settledTotal = record.expenses
-        .filter((e) => e.status !== 'Pending')
-        .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
-      record.cashSales = cashSales;
-      record.loanCashReceived = loanCashReceived;
-      record.totalExpenses = settledTotal;
-      record.expectedClosingCash =
-        (record.openingCash || 0) + cashSales + loanCashReceived - settledTotal;
-      if (record.actualClosingCash !== undefined) {
-        record.difference = record.actualClosingCash - record.expectedClosingCash;
-      }
+      record.markModified('expenses');
       await record.save();
     }
+
+    await syncCashBalanceForDate(dateString, true);
 
     return NextResponse.json(
       {
         success: true,
-        message: `Petty expense added (${cleanStatus})`,
+        message:
+          cleanStatus === 'Pending'
+            ? 'Petty expense added to Pending (Cash Balance Petty Cash Expenses updated)'
+            : 'Petty expense added as Settled (Added to Cash Sales)',
         expense: { ...newItem, dateString },
       },
       { status: 201 }
@@ -186,36 +172,33 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: 'Expense item not found' }, { status: 404 });
     }
 
+    const oldSettledDate = record.expenses[idx].settledDate;
     const nextStatus: 'Pending' | 'Settled' =
-      status === 'Pending' ? 'Pending' : 'Settled';
-    record.expenses[idx].status = nextStatus;
-    record.expenses[idx].settledDate =
+      status === 'Settled' ? 'Settled' : 'Pending';
+    const nextSettledDate =
       nextStatus === 'Settled'
         ? settledDate || new Date().toISOString().split('T')[0]
         : undefined;
 
-    const { cashSales, loanCashReceived } = await getDateCashTotals(dateString);
-    const settledTotal = record.expenses
-      .filter((e) => e.status !== 'Pending')
-      .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
-
-    record.cashSales = cashSales;
-    record.loanCashReceived = loanCashReceived;
-    record.totalExpenses = settledTotal;
-    record.expectedClosingCash =
-      (record.openingCash || 0) + cashSales + loanCashReceived - settledTotal;
-    if (record.actualClosingCash !== undefined) {
-      record.difference = record.actualClosingCash - record.expectedClosingCash;
-    }
+    record.expenses[idx].status = nextStatus;
+    record.expenses[idx].settledDate = nextSettledDate;
     record.markModified('expenses');
     await record.save();
+
+    await syncCashBalanceForDate(dateString, true);
+    if (nextSettledDate && nextSettledDate !== dateString) {
+      await syncCashBalanceForDate(nextSettledDate, true);
+    }
+    if (oldSettledDate && oldSettledDate !== dateString && oldSettledDate !== nextSettledDate) {
+      await syncCashBalanceForDate(oldSettledDate, false);
+    }
 
     return NextResponse.json({
       success: true,
       message:
         nextStatus === 'Settled'
-          ? 'Expense marked as Settled and Cash Balance updated'
-          : 'Expense marked as Pending',
+          ? 'Expense settled and added to Cash Sales'
+          : 'Expense moved back to Pending (Petty Cash Expenses)',
     });
   } catch (error: any) {
     console.error('Update petty expense error:', error);
@@ -245,22 +228,15 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: 'Date record not found' }, { status: 404 });
     }
 
+    const removed = record.expenses.find((e) => e.id === expenseId);
     record.expenses = record.expenses.filter((e) => e.id !== expenseId);
-    const { cashSales, loanCashReceived } = await getDateCashTotals(dateString);
-    const settledTotal = record.expenses
-      .filter((e) => e.status !== 'Pending')
-      .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
-
-    record.cashSales = cashSales;
-    record.loanCashReceived = loanCashReceived;
-    record.totalExpenses = settledTotal;
-    record.expectedClosingCash =
-      (record.openingCash || 0) + cashSales + loanCashReceived - settledTotal;
-    if (record.actualClosingCash !== undefined) {
-      record.difference = record.actualClosingCash - record.expectedClosingCash;
-    }
     record.markModified('expenses');
     await record.save();
+
+    await syncCashBalanceForDate(dateString, true);
+    if (removed?.settledDate && removed.settledDate !== dateString) {
+      await syncCashBalanceForDate(removed.settledDate, false);
+    }
 
     return NextResponse.json({
       success: true,
